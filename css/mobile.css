@@ -1,0 +1,100 @@
+/* 手机 / 矮窗口：html.mob（由 src/orient.js 按 #app 的高度和触屏判断）；竖屏提示层 #rot */
+:root { --vw: 1vw; --vh: 1vh; }
+[hidden] { display: none !important; }
+#app { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; transform-origin: 0 0; transform: translateZ(0); }
+.touch, .touch button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.touch #app { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* —— 竖屏提示 —— */
+#rot { position: fixed; inset: 0; z-index: 100; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px; text-align: center; background: radial-gradient(ellipse at 50% 35%, #12301c, #070a12 70%); }
+.blocked #rot { display: flex; }
+.blocked #app { visibility: hidden; }
+#rot .phone { width: 58px; height: 96px; border: 3px solid var(--lime); border-radius: 10px; position: relative; animation: turn 2.2s ease-in-out infinite; margin-bottom: 10px; }
+#rot .phone i { position: absolute; left: 50%; bottom: 6px; width: 14px; height: 3px; margin-left: -7px; background: var(--lime); border-radius: 2px; }
+@keyframes turn { 0%, 25% { transform: rotate(0); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+#rot b { font-size: 22px; letter-spacing: 0.12em; }
+#rot p { color: #b8c0cd; font-size: 14px; }
+#rot small { color: var(--mute); font-size: 12px; line-height: 1.7; max-width: 280px; margin-top: 6px; }
+#rot .rb { display: flex; gap: 10px; margin-top: 8px; }
+#rot button { padding: 11px 20px; border: 1px solid var(--line); background: rgba(12, 17, 28, 0.9); font-size: 15px; }
+#rot #rotManual { background: var(--lime); color: #10141c; font-weight: 800; border-color: var(--lime); }
+
+/* —— 比赛画面 —— */
+.mob #hud { left: env(safe-area-inset-left); right: env(safe-area-inset-right); }
+.forced #hud { left: 0; right: 0; }
+.mob #bug { left: 10px; top: 8px; transform: scale(0.74); transform-origin: 0 0; }
+.mob #ctrl { left: 10px; right: auto; bottom: 8px; gap: 5px; flex-wrap: nowrap; }
+.mob #ctrl button, .mob #ctrl .seg button { min-height: 38px; padding: 8px 11px; font-size: 13px; letter-spacing: 0; }
+.mob #comm { bottom: 54px; width: calc(var(--vw) * 64); gap: 3px; }
+.mob #comm p { font-size: 13px; line-height: 1.45; padding: 3px 10px; }
+.mob #comm p.l2 { font-size: 14px; }
+.mob #comm p.old { display: none; }
+.mob #carrier { display: none; }
+.mob #replayTag { top: 8px; right: 10px; padding: 6px 10px; }
+.mob #premon { top: 44px; font-size: 12px; letter-spacing: 0.3em; padding: 5px 10px 5px 14px; }
+.mob #classic { top: 40px; padding: 7px 28px 9px; }
+.mob #classic b { font-size: 23px; }
+.mob #classic span { font-size: 11px; }
+.mob #passCount { top: 76px; padding: 2px 12px; }
+.mob #passCount b { font-size: 24px; }
+.mob #cardBanner { top: 84px; padding: 6px 16px 6px 10px; }
+.mob #cardBanner b { font-size: 15px; }
+.mob #goal .band { height: 120px; margin-top: -66px; }
+.mob #goal .word { font-size: clamp(64px, calc(var(--vw) * 13), 120px); }
+.mob #goal .who { font-size: 16px; padding: 4px 14px; }
+/* 侧栏变成从右边滑出的抽屉 */
+.mob #side { top: 0; bottom: 0; right: 0; width: min(330px, calc(var(--vw) * 48)); background: rgba(8, 12, 21, 0.95); border-width: 0 0 0 1px; z-index: 5; box-shadow: -10px 0 30px rgba(0, 0, 0, 0.45); }
+.mob #side.closed { transform: translateX(105%); }
+.mob #side nav button { padding: 12px 0; letter-spacing: 0.08em; }
+.mob #side section { padding: 8px 10px 60px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.mob #tab-coach button { min-height: 32px; }
+.mob .gg button { min-height: 38px; }
+.mob .card { padding: 14px 18px 14px; max-height: calc(var(--vh) * 94); overflow-y: auto; }
+.mob .card .big { margin: 6px 0 2px; }
+.mob .card .big b { font-size: 38px; }
+.mob .card .big span { font-size: 16px; }
+.mob .card .acts { margin-top: 10px; }
+.mob .card .acts button { min-height: 40px; }
+
+/* —— 标题画面 —— */
+.mob #menu { align-items: flex-start; }
+.mob .mwrap { padding: 12px 0 16px; }
+.mob #menu h1 { font-size: 38px; margin: 2px 0 4px; }
+.mob .mwrap .h2 { font-size: 28px !important; }
+.mob #menu header p { font-size: 13px; line-height: 1.55; }
+.mob .modes { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.mob .modes button { padding: 12px 14px; }
+.mob .modes button b { font-size: 19px; }
+.mob .modes button small { font-size: 12px; }
+.mob #pickClubs { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.mob #pickClubs button { padding: 8px 10px; gap: 3px; }
+.mob #pickClubs button b { font-size: 15px; }
+.mob .pick { grid-template-columns: 1fr auto 1fr; gap: 10px; margin: 10px 0 8px; }
+.mob .vs { display: block; font-size: 20px; }
+.mob .clubs button { padding: 7px 8px; font-size: 13px; }
+.mob #menu .row { margin-top: 8px; }
+.mob #style button { padding: 6px 12px; font-size: 13px; }
+.mob #bStart { font-size: 17px; padding: 0 26px 0 32px; }
+
+/* —— 办公室 —— */
+.mob #office { font-size: 13px; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.forced #office { padding: 0; }
+.mob #oBar { padding: 6px 12px; gap: 12px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+.mob #oBar > b { font-size: 16px; margin-left: -6px; }
+.mob #oBar span { font-size: 11px; }
+.mob #oBar u { font-size: 14px; }
+.mob #oBar button { padding: 6px 10px; font-size: 12px; }
+.mob #oNav { padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
+.mob #oNav button { padding: 9px 16px; font-size: 13px; letter-spacing: 0.12em; flex: none; }
+.mob #oBody { padding: 10px 12px 14px; -webkit-overflow-scrolling: touch; }
+.mob #oFoot { padding: 6px 12px; gap: 10px; font-size: 12px; }
+.mob #oFoot button { padding: 9px 20px; font-size: 14px; }
+.mob .box { padding: 10px 12px; margin-bottom: 10px; }
+.mob .g2 { gap: 10px; }
+.mob .mcard { padding: 14px 18px; max-height: calc(var(--vh) * 94); }
+.mob .mcard h3 { margin-bottom: 8px; }
+.mob .mcard .big b { font-size: 36px; }
+.mob .mcard .big span { font-size: 16px; }
+.mob .mcard .acts { margin-top: 12px; }
+.mob .gl2 { gap: 0 40px; }
+.mob #toast { bottom: 56px; }

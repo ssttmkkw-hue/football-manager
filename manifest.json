@@ -1,0 +1,9 @@
+{
+  "name": "足球经理",
+  "short_name": "足球经理",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#070a12",
+  "theme_color": "#070a12"
+}

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>足球经理</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="description" content="买人卖人、排兵布阵、场边指挥的足球经理小游戏，3D 转播视角观赛。">
+<meta property="og:title" content="足球经理">
+<meta property="og:description" content="买人卖人、排兵布阵、场边指挥的足球经理小游戏，3D 转播视角观赛。">
+<meta name="theme-color" content="#070a12">
+<meta name="screen-orientation" content="landscape"><meta name="x5-orientation" content="landscape">
+<meta name="full-screen" content="yes"><meta name="x5-fullscreen" content="true">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/manager.css">
+<link rel="stylesheet" href="css/mobile.css">
+</head>
+<body>
+<div id="app">
+<canvas id="gl"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="bug">
+    <div class="bt home"><i></i><span></span><u></u></div>
+    <div class="sc"><b id="s0">0</b><em></em><b id="s1">0</b></div>
+    <div class="bt away"><u></u><span></span><i></i></div>
+    <div class="ck"><b id="clock">00:00</b><small id="half">上半场</small></div>
+  </div>
+  <div id="premon">这一幕，似曾相识</div>
+  <div id="passCount"><b>0</b><span>脚连续传递</span></div>
+  <div id="replayTag"><b>回放</b><span></span></div>
+  <div id="goal"><div class="band"></div><div class="word">GOAL</div><div class="who"></div></div>
+  <div id="cardBanner"><i></i><div><b></b><span></span></div></div>
+  <div id="classic"><small>名场面达成</small><b></b><span></span></div>
+  <div id="carrier"><i></i><b></b><span></span></div>
+  <div id="comm"></div>
+  <div id="ctrl">
+    <button id="bPause" title="空格">暂停</button>
+    <div class="seg" id="speed"><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button></div>
+    <button id="bSkip" title="S">跳过回放</button>
+    <button id="bSound">声音：开</button>
+    <button id="bPanel">面板</button>
+    <button id="bMenu">重选对阵</button>
+    <button id="bFull" hidden>全屏</button>
+  </div>
+  <aside id="side">
+    <nav><button data-tab="coach" class="conly">指挥</button><button data-tab="log" class="on">事件</button><button data-tab="stats">数据</button><button data-tab="classics">名场面</button></nav>
+    <section id="tab-coach" hidden></section>
+    <section id="tab-log"></section>
+    <section id="tab-stats" hidden></section>
+    <section id="tab-classics" hidden></section>
+  </aside>
+</div>
+
+<div id="summary" class="hidden"></div>
+
+<div id="menu">
+  <div class="mwrap" id="mHome">
+    <header>
+      <small>FOOTBALL MANAGER</small>
+      <h1>足球经理</h1>
+      <p>买人、卖人、排兵布阵，然后坐到教练席上亲自指挥。比赛不必逼真，只要精彩。</p>
+    </header>
+    <div class="modes">
+      <button id="bCareer" class="pri"><b>经理生涯</b><small id="careerHint"></small></button>
+      <button id="bNew"><b>新的生涯</b><small>换一家俱乐部重新开始（会覆盖存档）</small></button>
+      <button id="bFriendly"><b>友谊赛</b><small>任选两队，纯观赛，可点播名场面</small></button>
+    </div>
+  </div>
+  <div class="mwrap hidden" id="mPick">
+    <header><small>NEW CAREER</small><h1 class="h2">选一家俱乐部</h1><p>越弱的球队钱越少、目标越低，但更有挑战。</p></header>
+    <div id="pickClubs"></div>
+    <div class="row"><button class="back" data-back>← 返回</button></div>
+  </div>
+  <div class="mwrap hidden" id="mFriendly">
+    <header>
+      <small>FOOTBALL MANAGER · MATCH DAY</small>
+      <h1 class="h2">友谊赛</h1>
+      <p>比赛中会随机上演 12 个向经典进球致敬的名场面，也可以在右侧面板里点播。</p>
+    </header>
+    <div class="pick">
+      <div class="col"><h2>主队</h2><div class="clubs" id="pickHome"></div></div>
+      <div class="vs">VS</div>
+      <div class="col"><h2>客队</h2><div class="clubs" id="pickAway"></div></div>
+    </div>
+    <div class="row">
+      <button class="back" data-back>← 返回</button>
+      <div class="seg" id="style">
+        <button data-v="0.65">写实<small>进球少一些</small></button>
+        <button data-v="1" class="on">精彩<small>推荐</small></button>
+        <button data-v="1.45">梦幻<small>名场面不断</small></button>
+      </div>
+      <button id="bStart">开球</button>
+    </div>
+  </div>
+</div>
+
+<div id="office" class="hidden">
+  <header id="oBar"></header>
+  <nav id="oNav"><button data-tab="home">总览</button><button data-tab="squad">阵容</button><button data-tab="tactic">战术</button><button data-tab="market">转会</button><button data-tab="league">联赛</button></nav>
+  <main id="oBody"></main>
+  <footer id="oFoot"></footer>
+</div>
+<div id="modal" class="hidden"></div>
+<div id="toast"></div>
+
+<div id="fade"></div>
+<div id="wipe"></div>
+</div>
+<!-- 手机竖屏时的提示层（横过来才能玩） -->
+<div id="rot">
+  <div class="phone"><i></i></div>
+  <b>请把手机横过来</b>
+  <p>这是一场横屏转播的比赛。</p>
+  <div class="rb">
+    <button id="rotPerm" hidden>开启重力感应</button>
+    <button id="rotManual">直接横屏玩</button>
+  </div>
+  <small>在微信里，横着拿手机会自动把画面转过来；不行就点「直接横屏玩」。</small>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
