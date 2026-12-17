@@ -1,16 +1,19 @@
-// 观感检测：node dev/watch.mjs [场数] [style]
+// 观感检测：node dev/watch.mjs [场数] [style] [主队阵型] [客队阵型]（阵型如 442、352，默认 4-3-3）
 // 统计"脱戏"画面（防守人就在球旁边却干等、带球人从站着的防守人身上穿过去、瞬移、人叠人）
 // 以及节奏指标（球权转换、每次进攻多长、射门间隔、进攻手段的分布）
 import { newMatch } from '../src/sim/flow.js';
 import { step } from '../src/sim/engine.js';
 import { CLUBS } from '../src/sim/teams.js';
+import { engineForm } from '../src/mgr/data.js';
+const FH = process.argv[4], FA = process.argv[5];
+const withForm = (c, f) => (f ? { ...c, form: engineForm(f) } : c);
 
 const N = +(process.argv[2] || 6), style = +(process.argv[3] || 1);
 const add = (o, k, v = 1) => { o[k] = (o[k] || 0) + v; };
 const T = { end: {}, wait: {}, ghost: {}, tele: {}, clip: {}, stat: {}, fin: {}, goalHow: {} };
 let secs = 0, poss = 0, possShot = 0, shortPoss = 0, pingpong = 0, shots = 0, goals = 0, gapMax = 0, gapSum = 0, gapN = 0, deadSecs = 0, samples = [];
 for (let i = 0; i < N; i++) {
-  const M = newMatch({ home: CLUBS[i % 8], away: CLUBS[(i + 3) % 8], style, seed: 7000 + i * 13 });
+  const M = newMatch({ home: withForm(CLUBS[i % 8], FH), away: withForm(CLUBS[(i + 3) % 8], FA), style, seed: 7000 + i * 13 });
   const prev = M.figs.map((p) => ({ x: p.x, z: p.z }));
   let snap = {}, waitN = 0, endT = M.time, endWhy = '', cutT = -9, lastPoss = M.poss, possT0 = 0, lastShotT = 0, recent = [], shotInPoss = false, waitFlag = false, ghostCd = {}, clipCd = {}, idle = new Map(), g = 0;
   const closeT = new Map();

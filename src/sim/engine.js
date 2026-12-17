@@ -9,12 +9,23 @@ export const F_BALL = NFIG * PF;        // 球：x y z roll rollYaw owner hot | 
 export const FRAME_LEN = F_BALL + 14;         // 最后一格：裁判手里的牌（0 无 / 1 黄 / 2 红）
 export const CLOCK_RATE = 15;           // 比赛时钟相对真实时间的倍率
 
-// 4-3-3 基础站位（进攻坐标系：ax 朝对方球门为正，az 向右为正）
-const FORM = [
+// 4-3-3 基础站位（进攻坐标系：ax 朝对方球门为正，az 向右为正）。第 5 项 'dm' 表示拖后的后腰
+// 经理模式可以换阵型（club.form，同样 11 项、槽位含义不变：1/4 边路后卫、8/10 两翼、9 中锋），见 mgr/data.js 的 FORMS
+export const FORM = [
   ['GK', -49, 0, 1], ['DF', -30, -21, 3], ['DF', -34, -7, 4], ['DF', -34, 7, 5], ['DF', -30, 21, 2],
-  ['MF', -14, -11, 8], ['MF', -19, 0, 6], ['MF', -14, 11, 10],
+  ['MF', -14, -11, 8], ['MF', -19, 0, 6, 'dm'], ['MF', -14, 11, 10],
   ['FW', 2, -22, 11], ['FW', 6, 0, 9], ['FW', 2, 22, 7],
 ];
+// 比赛中途换阵型：按槽位改每个人的角色和基础站位
+export function applyForm(M, team, form) {
+  const seen = new Set();
+  for (const p of team.players) {
+    if (seen.has(p) || p.off) continue; seen.add(p);
+    const f = form[p.n]; if (!f || p.role === 'GK') continue;
+    p.role = f[0]; p.home = { ax: f[1], az: f[2] }; p.dm = f[4] === 'dm'; p.run = null; p.sup = null;
+  }
+  team.form = form;
+}
 
 const mkStats = () => ({ kinds: {}, shots: 0, onTarget: 0, passes: 0, possTicks: 0, corners: 0, fouls: 0, offsides: 0, yellow: 0, red: 0, counters: 0 });
 
@@ -37,9 +48,10 @@ export function createMatch(o) {
     const team = { id, club, name: club.name, short: club.short, dir: id === 0 ? 1 : -1, rating: { ...club.rating }, players: [], men: 11, dom: 0, tiki: 0, push: 0,
       // 教练的战术指令（经理模式）：push 心态 −1 死守…+1 全攻；tiki 传球 −1 长传…+1 短传；press 逼抢 −1…+1；wing 进攻重点 −1 中路…+1 边路；direct 长传冲吊；manual 不随比分自动调整
       tac: { push: 0, tiki: 0, press: 0, wing: 0, direct: 0, manual: false, ...(club.tac || {}) } };
-    FORM.forEach(([role, ax, az, num], n) => {
+    team.form = club.form || FORM;
+    team.form.forEach(([role, ax, az, num, flag], n) => {
       const p = mkFig(M.figs.length, team, n);
-      p.role = role; p.home = { ax, az }; p.num = num; p.name = club.squad[n]; p.sig = sigOf(p.name);
+      p.role = role; p.home = { ax, az }; p.num = num; p.dm = flag === 'dm'; p.name = club.squad[n]; p.sig = sigOf(p.name);
       team.players.push(p); M.figs.push(p);
     });
     team.gk = team.players[0];
@@ -57,7 +69,7 @@ export function createMatch(o) {
 function mkFig(id, team, n) {
   return { id, team, n, role: '', name: '', num: 0, home: null, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, tx: 0, tz: 0, maxV: 7,
     scripted: false, glide: null, yawLock: null, look: null, stun: 0, anim: null, phase: id * 1.7, speed: 0,
-    pose: new Float32Array(NK), gkReady: false, jock: false, offOK: false, jx: 0, jz: 0, jt: 0, run: null, runCd: (id % 5) * 0.8, sup: null, supT: 0, yel: 0, off: false, fbMode: 0, fbT: 0 };
+    pose: new Float32Array(NK), dm: false, gkReady: false, jock: false, offOK: false, jx: 0, jz: 0, jt: 0, run: null, runCd: (id % 5) * 0.8, sup: null, supT: 0, yel: 0, off: false, fbMode: 0, fbT: 0 };
 }
 
 // —— 坐标换算 ——
@@ -93,10 +105,10 @@ export function sendOff(M, p) {
   p.off = true; p.scripted = true; p.run = null; p.sup = null; p.anim = null; p.glide = null; p.stun = 0; p.vx = p.vz = 0; p.speed = 0;
   p.x = p.tx = 0; p.z = p.tz = -46 * (t.id ? -1 : 1);
   t.men--;
-  if (i !== 5) { t.players[i] = sub; sub.role = p.role; sub.home = p.home; sub.n = p.n; sub.run = null; sub.sup = null; }
+  if (i !== 5) { t.players[i] = sub; sub.role = p.role; sub.home = p.home; sub.n = p.n; sub.dm = p.dm; sub.run = null; sub.sup = null; }
   t.players[5] = t.players[6];
-  if (i !== 6) t.players[6].home = { ax: -18, az: -6 };
-  if (i !== 7) t.players[7].home = { ax: -13, az: 8 };
+  if (i !== 6 && t.players[6].role === 'MF') t.players[6].home = { ax: -18, az: -6 };
+  if (i !== 7 && t.players[7].role === 'MF') t.players[7].home = { ax: -13, az: 8 };
   setTactics(M);
 }
 export function nearest(list, pt, skip) {
@@ -433,7 +445,7 @@ function think(M) {
             p.fbGo = ballSide && (p.fbMode > 0 || counter) && bax > -16 && p !== car;
             if (p.fbGo && high - axOf(p) > 4) v = 8.4;      // 套边是冲刺，不是慢跑
           } else az = hs * 27;
-        } else if (p.n === 6) {
+        } else if (p.dm) {
           // 后腰：始终留在球的后面，做回传接应点和反击的第一道屏障
           ax = Math.min(ax, bax - 7);
           if (bax > 28) { ax = clamp(bax - 13, 14, 26); az = baz * 0.3; }
@@ -457,7 +469,7 @@ function think(M) {
         }
         // 前锋压在对方最后一名后卫身上（中锋顶在最前面），把防线往后压、随时准备反越位
         if (p.role === 'FW' && bax > -15) ax = Math.max(ax, offAx - (p.n === 9 ? 0.8 : 3.5));
-        if (counter && p.role !== 'DF' && p.n !== 6) { ax += 12; v = 7.8; }      // 打反击：前场的人全速往前压
+        if (counter && p.role !== 'DF' && !p.dm) { ax += 12; v = 7.8; }      // 打反击：前场的人全速往前压
         p.runCd -= DT;
         if (p.run) {
           const r = p.run;
@@ -465,7 +477,7 @@ function think(M) {
           let w = r.pts[r.i], dw = Math.hypot(w.x - p.x, w.z - p.z);
           if (r.i < r.pts.length - 1 && dw < 1.8) { w = r.pts[++r.i]; dw = 9; }
           if (r.t <= 0 || dw < 1.2) { p.run = null; p.runCd = 2 + M.r() * 2.5; }
-        } else if (carA && p !== car && p.runCd <= 0 && nRun < (counter ? 4 : 3) && p.n !== 2 && p.n !== 3 && p.n !== 6 && bax > -25
+        } else if (carA && p !== car && p.runCd <= 0 && nRun < (counter ? 4 : 3) && !(p.role === 'DF' && Math.abs(p.home.az) <= 15) && !p.dm && bax > -25
           && M.r() < DT * (counter ? 2.5 : d2(p, car) < 20 ? 0.8 : 0.3)) {
           nRun++;
           startRun(M, p, car, offAx);
@@ -505,7 +517,8 @@ function think(M) {
         const fade = clamp((bax + 40) / 26, 0, 1);
         const L = clamp(-20 + (gkHeld ? Math.min(bax, 22) : bax) * 0.68 + push * 6 * fade, -44, -5 + push * 5);
         if (p.role === 'DF') ax = L + (Math.abs(p.home.az) > 15 ? 1.5 : 0) + p.jx * 0.2;
-        else if (p.role === 'MF') ax = L + (p.n === 6 ? 7 : 11) + Math.min(0, push) * 3 + p.jx * 0.6;
+        else if (p.role === 'MF') ax = L + (p.dm ? 7 : 11) + Math.min(0, push) * 3 + p.jx * 0.6;
+        else if (p.home.ax < -4 && p.n !== 9) { ax = Math.min(ax, L + 12); }                  // 4-4-2 之类的边前卫：防守时退回中场线
         else if (p.n === 9) { ax = Math.max(ax, push < -0.2 ? -4 : -12); az *= 0.6; }      // 中锋留在前面，做反击的支点
         else if (push < -0.2) ax = Math.min(ax, L + 19);                                    // 收缩时两个边锋回到中场线两侧
         p.run = null; p.sup = null;

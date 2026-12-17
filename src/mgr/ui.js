@@ -3,7 +3,7 @@ import { CLUBS } from '../sim/teams.js';
 import * as K from './career.js';
 import { createMatchDay, runToEnd, roundList, sub, setTac, teamTalk, onPitch, useGim, banned } from './matchday.js';
 import { KINDS } from '../sim/kinds.js';
-import { TAC, TRAITS, IDENT, SLOT_POS, SLOT_NAME, POS_NAME, GIM } from './data.js';
+import { TAC, TRAITS, IDENT, POS_NAME, GIM, FORMS, FORM_KEYS, formOf, slotCls, slotName, formEdge } from './data.js';
 import { LEG } from '../sim/legends.js';
 import { CLASSIC_MAP } from '../sim/classics.js';
 const sigText = (L) => (L.sig || []).map((k) => `「${CLASSIC_MAP[k].title}」`).join('');
@@ -13,11 +13,13 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const wan = (n) => `${Math.round(n).toLocaleString('en-US')} 万`;
 const SHORT = { men: ['死守', '偏守', '均衡', '偏攻', '全攻'], pas: ['长传', '均衡', '短传'], prs: ['收缩', '正常', '高压'], foc: ['中路', '均衡', '边路'] };
-const PITCH = [[50, 90], [13, 69], [37, 74], [63, 74], [87, 69], [24, 47], [50, 54], [76, 47], [17, 21], [50, 13], [83, 21]];
+// 阵型槽位在示意球场上的位置（百分比）
+const slotXY = (form, n) => { const s = formOf(form).slots[n]; return [50 + (s[3] / 27) * 41, 90 - ((s[2] + 49) / 55) * 77]; };
+const POS1 = { GK: '门', DF: '卫', MF: '中', FW: '锋' };
 const TRAIN = { rest: ['恢复', '全队体能多回 12'], att: ['进攻演练', '下一场进攻 +1.5，体能少回 4'], def: ['防守演练', '下一场防守 +1.5，体能少回 4'], youth: ['带年轻人', '年轻球员成长更快'] };
 
 export function initManager(api) {
-  let C = null, tab = 'home', sel = null, trTab = 'buy', mk = { pos: 'ALL', src: 'all' }, md = null, me = 0, pending = null, outSel = null, sig = '';
+  let C = null, tab = 'home', sel = null, sqSort = 'role', trTab = 'buy', mk = { pos: 'ALL', src: 'all', age: 'all', afford: true, sort: 'better' }, md = null, me = 0, pending = null, outSel = null, sig = '';
   const office = $('#office'), modalBox = $('#modal');
   const info = (id) => K.clubInfo(id);
   const mine = () => C.clubs[C.clubId];
@@ -25,7 +27,7 @@ export function initManager(api) {
 
   // —— 存档 ——
   function save() { try { localStorage.setItem(SAVE, JSON.stringify(C)); } catch (e) { /* 存不了就算了 */ } }
-  function load() { try { const s = localStorage.getItem(SAVE); if (!s) return null; const c = JSON.parse(s); return c && c.v === 1 ? c : null; } catch (e) { return null; } }
+  function load() { try { const s = localStorage.getItem(SAVE); if (!s) return null; const c = JSON.parse(s); return c && c.v === 1 ? K.migrate(c) : null; } catch (e) { return null; } }
   function homeHint() {
     const s = load();
     $('#bCareer b').textContent = s ? '继续生涯' : '经理生涯';
@@ -56,8 +58,11 @@ export function initManager(api) {
   const dot = (m) => `<i class="mor m${m >= 72 ? 3 : m >= 52 ? 2 : m >= 38 ? 1 : 0}" title="士气 ${Math.round(m)}"></i>`;
   const bar = (v, st) => `<em class="bar" title="体能 ${Math.round(v)}"><u ${st ? `data-st="${st}"` : ''} class="${v < 55 ? 'lo' : v < 72 ? 'mid' : ''}" style="width:${Math.round(v)}%"></u></em>`;
   const legTag = (p) => { const L = LEG[p.name]; return L ? `<s class="leg" title="${L.blurb}${L.sig ? '。招牌：' + sigText(L) : ''}">${L.sig ? '★传奇' : '传奇'}</s>` : ''; };
+  const posTag = (p) => `<i class="pos ${p.pos}">${POS_NAME[p.pos]}</i>${p.alt ? `<i class="pos2 ${p.alt}" title="第二位置：${POS_NAME[p.alt]}">${POS1[p.alt]}</i>` : ''}`;
+  const rtCls = (r) => (r >= 7.5 ? 'r3' : r >= 6.9 ? 'r2' : r >= 6.2 ? 'r1' : 'r0');
+  const formTag = (p) => { const f = K.formOfP(p); if (f == null) return '<span class="dim">—</span>'; return `<b class="rt ${rtCls(f)}" title="最近 ${Math.min(3, p.rt.length)} 场平均评分；好状态能力 +，差状态能力 −">${f.toFixed(1)}</b>`; };
   const trait = (p) => legTag(p) + (p.trait ? `<s class="tr" title="${TRAITS[p.trait].tip}">${TRAITS[p.trait].name}</s>` : '');
-  const status = (p) => (p.inj > 0 ? `<s class="bad">伤 ${p.inj} 轮</s>` : p.ban > 0 ? '<s class="bad">停赛</s>' : p.away > 0 ? `<s class="bad">特训 ${p.away} 轮</s>` : '') + (p.listed ? '<s class="warn">挂牌</s>' : '');
+  const status = (p) => (p.inj > 0 ? `<s class="bad">伤 ${p.inj} 轮</s>` : p.ban > 0 ? '<s class="bad">停赛</s>' : p.away > 0 ? `<s class="bad">特训 ${p.away} 轮</s>` : p.lent ? '<s class="bad">外租中</s>' : '') + (p.loan ? '<s class="ok">租借</s>' : '') + (p.listed ? '<s class="warn">挂牌</s>' : '');
   function potText(p, own) {
     if (p.age >= 24 || p.pot <= p.ovr) return '<span class="dim">已定型</span>';
     if (own) return `${p.pot}`;
@@ -79,7 +84,8 @@ export function initManager(api) {
     const iss = K.lineupIssues(C, C.clubId).length, nb = C.bids.length;
     $('#oNav [data-tab="squad"]').dataset.n = iss ? '!' : '';
     $('#oNav [data-tab="market"]').dataset.n = nb || '';
-    $('#oBody').innerHTML = ({ home: vHome, squad: vSquad, tactic: vTactic, market: vMarket, league: vLeague })[tab]();
+    $('#oNav [data-tab="club"]').dataset.n = C.youth && C.youth.left > 0 ? C.youth.left : '';
+    $('#oBody').innerHTML = ({ home: vHome, squad: vSquad, tactic: vTactic, market: vMarket, club: vClub, league: vLeague })[tab]();
     $('#oFoot').innerHTML = fx ? `<span>下一场　<b>${fx.home ? '主场' : '客场'}</b> 对 <b>${info(fx.opp).name}</b>（第 ${K.rankOf(C, fx.opp)} 名）</span><button class="pri" data-act="matchday">比赛日 →</button>` : '<span>赛季已经结束</span><button class="pri" data-act="season">赛季总结 →</button>';
     save();
   }
@@ -95,55 +101,82 @@ export function initManager(api) {
       const tips = K.scoutTip(C, fx.opp);
       next = `<div class="box next"><h4>下一场 · 第 ${C.round + 1} 轮 · ${fx.home ? '主场' : '客场'}</h4>
         <div class="vs2"><div><i class="crest" style="background:${info(C.clubId).kit.shirt}"></i><b>${info(C.clubId).name}</b>${last5(mine())}</div><span>VS</span><div><i class="crest" style="background:${info(fx.opp).kit.shirt}"></i><b>${info(fx.opp).name}</b>${last5(o)}</div></div>
-        ${cmp}<h5>对手的打法</h5>${tacTags(o.tac)}<ul class="tips">${tips.map((t) => `<li>${t}</li>`).join('') || '<li>对手打法中规中矩，没有明显的破绽。</li>'}</ul></div>`;
+        ${cmp}<h5>对手的打法 · ${formOf(o.tac.form).name}</h5>${tacTags(o.tac)}<ul class="tips">${tips.map((t) => `<li>${t}</li>`).join('') || '<li>对手打法中规中矩，没有明显的破绽。</li>'}</ul></div>`;
     }
     const train = `<div class="box"><h4>本周训练</h4><div class="seg wide">${Object.keys(TRAIN).map((k) => `<button data-act="train" data-v="${k}" class="${C.train === k ? 'on' : ''}">${TRAIN[k][0]}</button>`).join('')}</div><p class="dim">${TRAIN[C.train][1]}。</p></div>`;
     const table = `<div class="box"><h4>积分榜</h4><table class="tb mini">${tb.map((t) => `<tr class="${t.id === C.clubId ? 'me' : ''}"><td>${t.rank}</td><td><i class="crest s" style="background:${info(t.id).kit.shirt}"></i>${t.name}</td><td>${t.w + t.d + t.l}</td><td>${t.gd > 0 ? '+' : ''}${t.gd}</td><td><b>${t.pts}</b></td></tr>`).join('')}</table>
       <p class="dim">董事会目标：${K.goalText(C.board.goal)}</p></div>`;
     const feed = `<div class="box"><h4>消息</h4><div class="feed">${C.news.slice(0, 14).map((n) => `<p class="${n.k}"><time>S${n.s}·R${n.r}</time>${esc(n.t)}</p>`).join('')}</div></div>`;
-    return `<div class="g2"><div>${next}${train}</div><div>${table}${feed}</div></div>`;
+    const yAlert = C.youth && C.youth.left > 0 ? `<div class="box alert" data-act="gotab" data-v="club"><b>青训营有 ${C.youth.list.filter((c) => !c.signed).length} 个新苗等你挑选</b><span>还能签 ${C.youth.left} 个，第 ${C.youth.until} 轮前有效 →</span></div>` : '';
+    return `${yAlert}<div class="g2"><div>${next}${train}</div><div>${table}${feed}</div></div>`;
   }
 
   // —— 阵容 ——
-  function chip(pid, n) {
+  const selP = () => (sel && C.players[sel] && C.players[sel].club === C.clubId ? C.players[sel] : null);
+  function chip(pid, n, form) {
+    const [x, y] = slotXY(form, n), cls = slotCls(form, n), nm = slotName(form, n), sp = selP(), tac = mine().tac;
+    let hint = '';
+    if (sp && sp.id !== pid) { const pen = K.penOf(sp, cls); hint = `<em class="fitv ${pen === 0 ? 'g' : pen <= 2 ? 'y' : 'r'}" title="${esc(sp.name)} 踢这里的能力">${Math.round(K.effOvr(sp, cls, n, tac))}</em>`; }
     const p = C.players[pid];
-    if (!p) return `<div class="chip empty" style="left:${PITCH[n][0]}%;top:${PITCH[n][1]}%"><small>${SLOT_NAME[n]}</small><b>空位</b></div>`;
-    const eff = K.effOvr(p, SLOT_POS[n], n, mine().tac), wrong = p.pos !== SLOT_POS[n], out = !K.avail(p);
-    return `<div class="chip ${sel === pid ? 'on' : ''} ${wrong ? 'wrong' : ''} ${out ? 'out' : ''}" data-act="sel" data-id="${pid}" style="left:${PITCH[n][0]}%;top:${PITCH[n][1]}%">
-      <small>${SLOT_NAME[n]}</small><b>${esc(p.name)}</b><span><u>${Math.round(eff)}</u>${bar(p.fit)}${dot(p.mor)}</span>${status(p)}${sel && sel !== pid ? `<button class="sw" data-act="swap" data-id="${pid}" title="和选中的球员交换">⇄</button>` : ''}</div>`;
-  }
-  function prow(p, cols, own = true) {
-    return `<tr class="${sel === p.id ? 'on' : ''}" data-act="sel" data-id="${p.id}"><td><i class="pos ${p.pos}">${POS_NAME[p.pos]}</i></td><td class="nm">${esc(p.name)}${trait(p)}${status(p)}</td><td>${p.age}</td><td><b>${p.ovr}</b></td><td>${potText(p, own)}</td>${cols}</tr>`;
+    if (!p) return `<div class="chip empty ${sp ? 'tgt' : ''}" data-act="slot" data-n="${n}" style="left:${x}%;top:${y}%"><small>${nm}</small><b>空位</b>${hint}</div>`;
+    const pen = K.penOf(p, cls), out = !K.avail(p), cap = mine().cap === pid;
+    return `<div class="chip ${sel === pid ? 'on' : ''} ${pen > 2 ? 'wrong' : pen > 0 ? 'alt' : ''} ${out ? 'out' : ''} ${sp && sp.id !== pid ? 'tgt' : ''}" data-act="pick" data-id="${pid}" style="left:${x}%;top:${y}%">
+      ${cap ? '<i class="cap" title="队长">C</i>' : ''}<small>${nm}</small><b>${esc(p.name)}</b><span><u>${Math.round(K.effOvr(p, cls, n, tac))}</u>${bar(p.fit)}${dot(p.mor)}</span>${status(p)}${hint}</div>`;
   }
   function vSquad() {
-    const cl = mine(), xi = new Set(cl.lineup), sq = K.squad(C, C.clubId), r = K.lineRatings(C, C.clubId);
-    const rest = sq.filter((p) => !xi.has(p.id)).sort((a, b) => (K.avail(b) - K.avail(a)) || b.ovr - a.ovr);
-    const bench = new Set(K.benchOf(C, C.clubId));
-    const iss = K.lineupIssues(C, C.clubId);
-    const p = sel && C.players[sel] && C.players[sel].club === C.clubId ? C.players[sel] : null;
-    const detail = p ? `<div class="box pcard"><h4>${esc(p.name)} <i class="pos ${p.pos}">${POS_NAME[p.pos]}</i></h4>
-      <div class="kv"><span>年龄<b>${p.age}</b></span><span>能力<b>${p.ovr}</b></span><span>潜力<b>${potText(p, true)}</b></span><span>体能<b>${Math.round(p.fit)}</b></span><span>士气<b>${Math.round(p.mor)}</b></span><span>本季<b>${p.apps} 场 ${p.g} 球</b></span><span>身价<b>${wan(K.value(p))}</b></span><span>周薪<b>${wan(K.wage(p))}</b></span></div>
+    const cl = mine(), form = cl.tac.form || '433', F = formOf(form), sq = K.squad(C, C.clubId), r = K.lineRatings(C, C.clubId);
+    const slotOf = new Map(cl.lineup.map((pid, n) => [pid, n])), bench = K.benchOf(C, C.clubId), benchSet = new Set(bench);
+    const iss = K.lineupIssues(C, C.clubId), p = selP();
+    const grp = (q) => (slotOf.has(q.id) ? 0 : benchSet.has(q.id) ? 1 : 2), ord = { GK: 0, DF: 1, MF: 2, FW: 3 };
+    const key = { role: (q) => [grp(q), slotOf.has(q.id) ? slotOf.get(q.id) : ord[q.pos] * 100 - q.ovr], ovr: (q) => [-q.ovr], form: (q) => [-(K.formOfP(q) ?? 0), -q.ovr], fit: (q) => [-q.fit, -q.ovr], age: (q) => [q.age, -q.ovr] }[sqSort];
+    const rows = sq.slice().sort((a, b) => { const A = key(a), B = key(b); for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) return A[i] - B[i]; return 0; });
+    const roleCell = (q) => (slotOf.has(q.id) ? `<s class="ok">${slotName(form, slotOf.get(q.id))}</s>` : benchSet.has(q.id) ? '<s>替补</s>' : '<s class="dim2">预备队</s>');
+    const tr = (q) => { const n = slotOf.get(q.id); let hint = ''; if (p && p.id !== q.id && n != null) { const cls = slotCls(form, n), pen = K.penOf(p, cls); hint = `<em class="fitv ${pen === 0 ? 'g' : pen <= 2 ? 'y' : 'r'}">${Math.round(K.effOvr(p, cls, n, cl.tac))}</em>`; }
+      return `<tr class="${sel === q.id ? 'on' : ''} ${p && p.id !== q.id ? 'tgt' : ''} ${K.avail(q) ? '' : 'unav'}" data-act="pick" data-id="${q.id}"><td>${roleCell(q)}${hint}</td><td class="nm">${posTag(q)} ${esc(q.name)}${cl.cap === q.id ? '<i class="cap s">C</i>' : ''}${trait(q)}${status(q)}</td><td>${q.age}</td><td><b>${q.ovr}</b></td><td>${formTag(q)}</td><td>${bar(q.fit)}</td><td>${dot(q.mor)}</td></tr>`; };
+    const detail = p ? (() => { const avg = K.avgRating(p), n = slotOf.get(p.id);
+      return `<div class="box pcard"><h4>${esc(p.name)} ${posTag(p)}${cl.cap === p.id ? '<i class="cap s">C</i>' : ''}<button class="sm" data-act="unsel">取消选择</button></h4>
+      <div class="kv"><span>年龄<b>${p.age}</b></span><span>能力<b>${p.ovr}</b></span><span>潜力<b>${potText(p, true)}</b></span><span>体能<b>${Math.round(p.fit)}</b></span><span>士气<b>${Math.round(p.mor)}</b></span><span>本季<b>${p.apps} 场 ${p.g} 球</b></span><span>平均评分<b>${avg ? avg.toFixed(2) : '—'}</b></span><span>身价<b>${wan(K.value(p))}</b></span></div>
+      ${p.rt && p.rt.length ? `<div class="rtl"><span class="dim">最近 ${p.rt.length} 场评分</span>${p.rt.map((x) => `<b class="rt ${rtCls(x)}">${x.toFixed(1)}</b>`).join('')}</div>` : ''}
       ${LEG[p.name] ? `<p class="trt"><s class="leg">传奇</s>${LEG[p.name].blurb}。${LEG[p.name].sig ? `<br>招牌名场面 ${sigText(LEG[p.name])}：他在场上时，球队会优先上演，并由他亲自完成。` : ''}</p>` : ''}
       ${p.trait ? `<p class="trt"><s class="tr">${TRAITS[p.trait].name}</s>${TRAITS[p.trait].tip}</p>` : ''}
-      <p class="dim">先选中一名球员，再点别人身上的 ⇄ 就能交换位置或替换上场。</p>
-      <div class="acts"><button data-act="list" data-id="${p.id}">${p.listed ? '取消挂牌' : '挂牌出售'}</button><button data-act="release" data-id="${p.id}">解约</button></div></div>`
-      : '<div class="box pcard"><h4>球员</h4><p class="dim">点一名球员查看详情。先选中一名球员，再点别人身上的 ⇄ 就能交换位置或替换上场。位置不对口的球员能力会打折（红色数字）。</p></div>';
-    return `<div class="g2 sq"><div><div class="box"><h4>首发 4-3-3 <button class="sm" data-act="auto">自动排阵</button></h4>${ratingsHtml(r)}
-      ${iss.length ? `<p class="warnp">${iss.map((x) => `${SLOT_NAME[x.n]}：${esc(x.why)}`).join('；')}</p>` : ''}
-      <div class="pitch">${cl.lineup.map((pid, n) => chip(pid, n)).join('')}</div></div></div>
-      <div>${detail}<div class="box"><h4>替补与预备队 <small>比赛日带能力最高的 7 人进替补席</small></h4><table class="tb"><tr><th></th><th>球员</th><th>龄</th><th>能</th><th>潜</th><th>体能</th><th></th><th></th></tr>
-      ${rest.map((q) => prow(q, `<td>${bar(q.fit)}</td><td>${dot(q.mor)}</td><td>${bench.has(q.id) ? '<s class="ok">替补席</s>' : ''}${sel && sel !== q.id ? `<button class="sw in" data-act="swap" data-id="${q.id}">⇄</button>` : ''}</td>`)).join('')}</table></div></div></div>`;
+      <p class="dim hint">${n != null ? `现在踢「${slotName(form, n)}」。` : ''}再点场上或名单里的另一名球员，两人就会互换；点空位就把他放过去。场上每个位置旁的小数字是他踢那里的能力（绿=本位，黄=第二位置，红=不对口）。</p>
+      <div class="acts"><button data-act="captain" data-id="${p.id}" ${cl.cap === p.id || n == null ? 'disabled' : ''}>${cl.cap === p.id ? '已是队长' : '设为队长'}</button><button data-act="list" data-id="${p.id}">${p.listed ? '取消挂牌' : '挂牌出售'}</button><button data-act="release" data-id="${p.id}">解约</button></div></div>`; })()
+      : '<div class="box pcard"><h4>怎么排阵</h4><ul class="tips"><li>上面选一个<b>阵型</b>，首发会按新阵型自动重新站位。</li><li><b>点一名球员</b>，再点另一名（场上、名单里都行），两人互换；点空位把他放过去。</li><li>选中球员后，场上每个位置都会显示<b>他踢那里的能力</b>：绿色本位、黄色第二位置、红色不对口。</li><li><b>状态</b>是最近三场的平均评分，状态好的人能力会多一两点。体能低于 70 也会打折。</li></ul></div>';
+    const sorts = [['role', '按位置'], ['ovr', '能力'], ['form', '状态'], ['fit', '体能'], ['age', '年龄']].map(([k, n]) => `<button data-act="sqsort" data-v="${k}" class="${sqSort === k ? 'on' : ''}">${n}</button>`).join('');
+    return `<div class="g2 sq"><div><div class="box"><h4>阵型 <small>${F.name}</small><button class="sm" data-act="auto">自动排阵</button></h4>
+      <div class="forms">${FORM_KEYS.map((k) => `<button data-act="form" data-v="${k}" class="${form === k ? 'on' : ''}">${FORMS[k].name}</button>`).join('')}</div>
+      <p class="ftip">${F.tip}</p>${ratingsHtml(r)}
+      ${iss.length ? `<p class="warnp">${iss.map((x) => `${slotName(form, x.n)}：${esc(x.why)}`).join('；')}</p>` : ''}
+      <div class="pitch">${cl.lineup.map((pid, n) => chip(pid, n, form)).join('')}</div></div></div>
+      <div>${detail}<div class="box"><h4>全队 ${sq.length} 人 <small>比赛日带能力最高的 7 名替补</small></h4><div class="seg sorts">${sorts}</div>
+      <table class="tb sqt"><tr><th>位置</th><th>球员</th><th>龄</th><th>能</th><th>状态</th><th>体能</th><th></th></tr>${rows.map(tr).join('')}</table></div></div></div>`;
   }
-  function swap(a, b) {
-    const L = mine().lineup, ia = L.indexOf(a), ib = L.indexOf(b);
-    if (ia >= 0 && ib >= 0) { L[ia] = b; L[ib] = a; } else if (ia >= 0) L[ia] = b; else if (ib >= 0) L[ib] = a; else return toast('两个人都不在首发里，没什么可换的。');
-    sel = null;
+  function pick(id) {
+    if (sel && sel !== id && C.players[sel] && C.players[sel].club === C.clubId) {
+      const L = mine().lineup, ia = L.indexOf(sel), ib = L.indexOf(id);
+      if (ia >= 0 || ib >= 0) {
+        if (ia >= 0 && ib >= 0) { L[ia] = id; L[ib] = sel; } else if (ia >= 0) L[ia] = id; else L[ib] = sel;
+        const a = C.players[sel], b = C.players[id];
+        toast(ia >= 0 && ib >= 0 ? `${a.name} 和 ${b.name} 互换了位置。` : `${ia >= 0 ? b.name : a.name} 进入首发，${ia >= 0 ? a.name : b.name} 下到替补。`);
+        sel = null; K.autoCaptain(C, C.clubId); return;
+      }
+    }
+    sel = sel === id ? null : id;
+  }
+  function putSlot(n) {
+    const sp = selP(); if (!sp) return;
+    const L = mine().lineup, ia = L.indexOf(sp.id);
+    if (ia >= 0) L[ia] = null;
+    L[n] = sp.id; sel = null; K.autoCaptain(C, C.clubId);
   }
 
   // —— 战术 ——
   function vTactic() {
     const t = mine().tac, r = K.lineRatings(C, C.clubId), fx = K.nextFixture(C);
-    const groups = ['men', 'pas', 'prs', 'foc'].map((k) => `<div class="box tg"><h4>${TAC[k].name}</h4><div class="seg wide">${TAC[k].opts.map((o, i) => `<button data-act="tac" data-k="${k}" data-v="${i}" class="${t[k] === i ? 'on' : ''}">${o[0]}</button>`).join('')}</div><p>${TAC[k].opts[t[k]][1]}</p></div>`).join('');
+    const F = formOf(t.form), edge = fx ? formEdge(t.form, C.clubs[fx.opp].tac.form) : null;
+    const formBox = `<div class="box tg"><h4>阵型 <small>在「阵容」页换阵型、排首发</small></h4><div class="forms">${FORM_KEYS.map((k) => `<button data-act="form" data-v="${k}" class="${t.form === k ? 'on' : ''}">${FORMS[k].name}</button>`).join('')}</div><p>${F.tip}</p>
+      ${edge ? `<h5>对 ${info(fx.opp).short} 的 ${formOf(C.clubs[fx.opp].tac.form).name}</h5><ul class="tips">${edge.notes.map((x) => `<li>${x}</li>`).join('') || '<li>两套阵型谁也不克制谁。</li>'}</ul>` : ''}</div>`;
+    const groups = formBox + ['men', 'pas', 'prs', 'foc'].map((k) => `<div class="box tg"><h4>${TAC[k].name}</h4><div class="seg wide">${TAC[k].opts.map((o, i) => `<button data-act="tac" data-k="${k}" data-v="${i}" class="${t[k] === i ? 'on' : ''}">${o[0]}</button>`).join('')}</div><p>${TAC[k].opts[t[k]][1]}</p></div>`).join('');
     const look = [];
     look.push(t.men >= 3 ? '后卫线压过中线，边后卫频繁套边，前场人多。' : t.men <= 1 ? '全队退回本方半场，只留中锋在前面，断球后直接往前打。' : '阵型不前不后。');
     look.push(t.pas === 2 ? '后场开始耐心倒脚，三角传递找空当。' : t.pas === 0 ? '后场拿球不多停留，长传找中锋争第一落点，或者直接打对方身后。' : '长短结合。');
@@ -155,33 +188,90 @@ export function initManager(api) {
   }
 
   // —— 转会 ——
+  const dlt = (d) => (d == null ? '<span class="dim">—</span>' : `<em class="dlt ${d > 0 ? 'up' : d < 0 ? 'dn' : ''}" title="和你同位置最弱的首发比">${d > 0 ? '+' : ''}${d}</em>`);
+  const clubLine = (p) => (p.club ? `${info(p.club).short} · ${K.isStarter(C, p) ? '主力' : '替补'}` : '<span class="ok2">自由球员</span>');
   function vMarket() {
-    const head = `<div class="seg"><button data-act="trtab" data-v="buy" class="${trTab === 'buy' ? 'on' : ''}">求购</button><button data-act="trtab" data-v="sell" class="${trTab === 'sell' ? 'on' : ''}">出售${C.bids.length ? `（${C.bids.length} 份报价）` : ''}</button></div>`;
-    if (trTab === 'sell') {
-      const sq = K.squad(C, C.clubId).sort((a, b) => K.value(b) - K.value(a));
-      const bids = C.bids.map((b) => { const p = C.players[b.pid]; return `<div class="bid"><span><b>${info(b.from).name}</b> 为 <b>${esc(p.name)}</b>（${p.ovr}，身价 ${wan(K.value(p))}）报价 <u>${wan(b.amt)}</u><small>还剩 ${b.exp - C.round} 轮</small></span>
-        <button class="pri" data-act="bidok" data-id="${b.id}">接受</button><button data-act="bidup" data-id="${b.id}" ${b.haggled ? 'disabled' : ''}>抬价 15%</button><button data-act="bidno" data-id="${b.id}">拒绝</button></div>`; }).join('');
-      return `${head}<div class="g2"><div class="box"><h4>收到的报价</h4>${bids || '<p class="dim">还没有报价。把球员挂牌之后，每一轮都可能有俱乐部来问价；抬价有四成五的机会成功，否则对方撤回。</p>'}</div>
-        <div class="box"><h4>我的球员 <small>${sq.length} / ${K.MAX_SQUAD} 人，不能少于 ${K.MIN_SQUAD} 人</small></h4><table class="tb"><tr><th></th><th>球员</th><th>龄</th><th>能</th><th>潜</th><th>身价</th><th>周薪</th><th></th></tr>
-        ${sq.map((p) => prow(p, `<td>${wan(K.value(p))}</td><td>${K.wage(p)}</td><td><button class="sm" data-act="list" data-id="${p.id}">${p.listed ? '取消' : '挂牌'}</button></td>`)).join('')}</table></div></div>`;
+    const nb = C.bids.length, ns = C.short.filter((id) => C.players[id] && C.players[id].club !== C.clubId).length;
+    const head = `<div class="seg">${[['buy', '求购'], ['short', `关注${ns ? `（${ns}）` : ''}`], ['sell', `出售与租借${nb ? `（${nb} 份报价）` : ''}`]].map(([k, n]) => `<button data-act="trtab" data-v="${k}" class="${trTab === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+    const money = mine().money, wages = K.squad(C, C.clubId).reduce((a, p) => a + (p.lent ? Math.ceil(K.wage(p) / 2) : K.wage(p)), 0);
+    const fin = `<div class="finbar"><span>资金 <b class="${money < 0 ? 'neg' : ''}">${wan(money)}</b></span><span>每轮工资 <b>${wan(wages)}</b></span><span>阵容 <b>${K.squad(C, C.clubId).length} / ${K.MAX_SQUAD}</b></span><span>租借来的 <b>${K.squad(C, C.clubId).filter((p) => p.loan).length} / ${K.MAX_LOAN}</b></span></div>`;
+    if (trTab === 'sell') return head + fin + vSell();
+    let ps = Object.values(C.players).filter((p) => p.club !== C.clubId);
+    if (trTab === 'short') ps = ps.filter((p) => C.short.includes(p.id));
+    else {
+      ps = ps.filter((p) => (mk.pos === 'ALL' || p.pos === mk.pos) && (mk.src === 'all' || (mk.src === 'free') === (p.club === null)));
+      if (mk.age !== 'all') ps = ps.filter((p) => (mk.age === 'young' ? p.age <= 21 : mk.age === 'prime' ? p.age >= 22 && p.age <= 29 : p.age >= 30));
+      if (mk.afford) ps = ps.filter((p) => K.askOf(C, p) <= money);
     }
-    let ps = Object.values(C.players).filter((p) => p.club !== C.clubId && (mk.pos === 'ALL' || p.pos === mk.pos) && (mk.src === 'all' || (mk.src === 'free') === (p.club === null)));
-    ps = ps.sort((a, b) => b.ovr - a.ovr || a.age - b.age).slice(0, 60);
-    const f1 = ['ALL', 'GK', 'DF', 'MF', 'FW'].map((k) => `<button data-act="mkpos" data-v="${k}" class="${mk.pos === k ? 'on' : ''}">${k === 'ALL' ? '全部' : POS_NAME[k]}</button>`).join('');
-    const f2 = [['all', '全部'], ['free', '自由球员'], ['club', '其他俱乐部']].map(([k, n]) => `<button data-act="mksrc" data-v="${k}" class="${mk.src === k ? 'on' : ''}">${n}</button>`).join('');
-    return `${head}<div class="box"><h4>球员市场 <small>你的资金 ${wan(mine().money)}　·　阵容 ${K.squad(C, C.clubId).length} / ${K.MAX_SQUAD}</small></h4>
-      <div class="filt"><div class="seg">${f1}</div><div class="seg">${f2}</div><span class="dim">自由球员只要签字费，过几轮没人要就会离开；挖别家的主力要加价三成五。要价可以砍——但砍得太狠对方会走人。</span></div>
-      <table class="tb"><tr><th></th><th>球员</th><th>龄</th><th>能</th><th>潜力</th><th>所属</th><th>要价</th><th></th></tr>
-      ${ps.map((p) => { const why = K.cantBuy(C, p); return prow(p, `<td>${p.club ? `${info(p.club).short}${K.isStarter(C, p) ? ' · 主力' : ' · 替补'}` : '<s class="ok">自由球员</s>'}</td><td><b>${wan(K.askOf(C, p))}</b></td><td><button class="sm ${why ? '' : 'pri'}" data-act="talk" data-id="${p.id}" ${why ? `disabled title="${why}"` : ''}>${why ? '谈不了' : '谈判'}</button></td>`, false); }).join('')}</table></div>`;
+    const potV = (p) => (K.known(C, p) ? p.pot : (p.pot + p.ovr) / 2);
+    const sorter = { ovr: (a, b) => b.ovr - a.ovr || a.age - b.age, pot: (a, b) => potV(b) - potV(a), value: (a, b) => (b.ovr - 60) / K.askOf(C, b) - (a.ovr - 60) / K.askOf(C, a), cheap: (a, b) => K.askOf(C, a) - K.askOf(C, b), better: (a, b) => (K.cmpStarter(C, b) ?? -99) - (K.cmpStarter(C, a) ?? -99) }[mk.sort];
+    ps = ps.sort(sorter).slice(0, 60);
+    const segs = (k, list) => `<div class="seg">${list.map(([v, n]) => `<button data-act="mk" data-k="${k}" data-v="${v}" class="${String(mk[k]) === String(v) ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+    const filt = trTab === 'short' ? `<p class="dim">在球员资料里点「关注」就会出现在这里，方便盯着价格和状态。</p>` : `<div class="filt">${segs('pos', [['ALL', '全部'], ['GK', '门将'], ['DF', '后卫'], ['MF', '中场'], ['FW', '前锋']])}${segs('src', [['all', '全部来源'], ['free', '自由球员'], ['club', '其他俱乐部']])}${segs('age', [['all', '全部年龄'], ['young', '21 岁以下'], ['prime', '22–29'], ['vet', '30 岁以上']])}<label class="chk"><input type="checkbox" data-act="afford" ${mk.afford ? 'checked' : ''}>只看买得起的</label></div>
+      <div class="filt">排序 ${segs('sort', [['ovr', '能力'], ['better', '比我首发强'], ['pot', '潜力'], ['value', '性价比'], ['cheap', '便宜']])}</div>`;
+    const row = (p) => { const why = K.cantBuy(C, p), star = C.short.includes(p.id);
+      return `<tr data-act="pinfo" data-id="${p.id}"><td><button class="star ${star ? 'on' : ''}" data-act="short" data-id="${p.id}" title="关注">★</button></td><td class="nm">${posTag(p)} ${esc(p.name)}${trait(p)}<small class="cl">${clubLine(p)}</small></td><td>${p.age}</td><td><b>${p.ovr}</b></td><td>${potText(p, K.known(C, p))}</td><td>${dlt(K.cmpStarter(C, p))}</td><td><b>${wan(K.askOf(C, p))}</b></td>
+        <td><button class="sm ${why ? '' : 'pri'}" data-act="talk" data-id="${p.id}" ${why ? `disabled title="${why}"` : ''}>${why ? '谈不了' : '谈判'}</button></td></tr>`; };
+    return `${head}${fin}<div class="box"><h4>${trTab === 'short' ? '关注名单' : '球员市场'} <small>点一行看球员资料；「比首发」是和你同位置最弱的首发比</small></h4>${filt}
+      <div class="tbw"><table class="tb mkt"><tr><th></th><th>球员</th><th>龄</th><th>能</th><th>潜力</th><th>比首发</th><th>要价</th><th></th></tr>${ps.map(row).join('') || '<tr><td colspan="8" class="dim">没有符合条件的球员</td></tr>'}</table></div>
+      <p class="dim">自由球员只要签字费，过几轮没人要就会离开；挖别家主力要加价三成五。买人可以砍价，也可以拿自己的球员抵一部分钱；别家的替补还能租过来用到赛季末。</p></div>`;
+  }
+  function vSell() {
+    const sq = K.squad(C, C.clubId).sort((a, b) => K.value(b) - K.value(a)), cur = C.season * 100 + C.round;
+    const bids = C.bids.map((b) => { const p = C.players[b.pid]; return `<div class="bid ${b.unsol ? 'uns' : ''}"><span>${b.unsol ? '<s class="warn">主动来挖</s> ' : ''}<b>${info(b.from).name}</b> 为 <b>${esc(p.name)}</b>（${p.ovr}，身价 ${wan(K.value(p))}）报价 <u>${wan(b.amt)}</u><small>还剩 ${b.exp - C.round} 轮</small></span>
+      <button class="pri" data-act="bidok" data-id="${b.id}">接受</button><button data-act="bidup" data-id="${b.id}" ${b.haggled ? 'disabled' : ''}>抬价 15%</button><button data-act="bidno" data-id="${b.id}">拒绝</button></div>`; }).join('');
+    const acts = (p) => {
+      if (p.loan) return `<span class="dim">从${info(p.loan.from).short}租来</span>`;
+      if (p.lent) return `<span class="dim">外租在${info(p.lent).short}</span> <button class="sm" data-act="recall" data-id="${p.id}">召回</button>`;
+      const lend = K.cantLend(C, p);
+      return `<button class="sm" data-act="list" data-id="${p.id}">${p.listed ? '取消挂牌' : '挂牌'}</button>${p.listed ? `<button class="sm" data-act="shop" data-id="${p.id}" ${C.pushed[p.id] === cur ? 'disabled title="这一轮推销过了"' : ''}>推销</button>` : ''}${lend ? '' : `<button class="sm" data-act="lend" data-id="${p.id}" title="借给别的俱乐部踢比赛：成长更快、对方付一半工资、赛季结束回来">外租</button>`}`;
+    };
+    return `<div class="g2"><div><div class="box"><h4>收到的报价</h4>${bids || '<p class="dim">还没有报价。把球员挂牌，每一轮都可能有人来问价；想快点卖就点「推销」，马上会有俱乐部报价（价格偏低）。抬价有四成五的机会成功，否则对方撤回。</p>'}</div>
+      <div class="box"><h4>租借</h4><ul class="tips"><li><b>租进</b>：在求购里点别家的替补，资料卡上有「租借」——付身价一成二的租借费，用到赛季末，最多同时租 ${K.MAX_LOAN} 个。</li><li><b>外租</b>：23 岁以下、不在首发里的年轻人可以借出去踢比赛，成长更快，对方付一半工资，赛季结束回来。</li></ul></div></div>
+      <div class="box"><h4>我的球员 <small>${sq.length} / ${K.MAX_SQUAD} 人，不能少于 ${K.MIN_SQUAD} 人</small></h4><div class="tbw"><table class="tb"><tr><th>球员</th><th>龄</th><th>能</th><th>身价</th><th>周薪</th><th></th></tr>
+      ${sq.map((p) => `<tr><td class="nm">${posTag(p)} ${esc(p.name)}${trait(p)}${status(p)}</td><td>${p.age}</td><td><b>${p.ovr}</b></td><td>${wan(K.value(p))}</td><td>${K.wage(p)}</td><td class="acts2">${acts(p)}</td></tr>`).join('')}</table></div></div></div>`;
+  }
+  function pinfoModal(pid) {
+    const p = C.players[pid]; if (!p) return;
+    const why = K.cantBuy(C, p), lw = K.cantLoan(C, p), kn = K.known(C, p), d = K.cmpStarter(C, p), star = C.short.includes(p.id), avg = K.avgRating(p);
+    const verdict = d == null ? '' : d >= 3 ? `比你同位置最弱的首发强 <b class="pos2">${d}</b>，能直接进首发。` : d >= 0 ? `和你同位置最弱的首发差不多（${d >= 0 ? '+' : ''}${d}），算是补充轮换。` : `比你同位置最弱的首发弱 ${-d}，买来主要坐替补。`;
+    modal(`<h3>球员资料</h3><div class="tk"><b>${esc(p.name)}</b>${posTag(p)}<span>${p.age} 岁 · ${p.club ? info(p.club).name + (K.isStarter(C, p) ? '主力' : '替补') : '自由球员'}</span>${trait(p)}</div>
+      <div class="pcard"><div class="kv"><span>能力<b>${p.ovr}</b></span><span>潜力<b>${potText(p, kn)}</b></span><span>身价<b>${wan(K.value(p))}</b></span><span>要价<b>${wan(K.askOf(C, p))}</b></span><span>周薪<b>${wan(K.wage(p))}</b></span><span>本季<b>${p.apps} 场 ${p.g} 球</b></span><span>平均评分<b>${avg ? avg.toFixed(2) : '—'}</b></span><span>状态<b>${K.formOfP(p) ? K.formOfP(p).toFixed(1) : '—'}</b></span></div></div>
+      ${LEG[p.name] ? `<p class="trt"><s class="leg">传奇</s>${LEG[p.name].blurb}。</p>` : ''}${p.trait ? `<p class="trt"><s class="tr">${TRAITS[p.trait].name}</s>${TRAITS[p.trait].tip}</p>` : ''}${p.alt ? `<p class="trt dim">还能踢${POS_NAME[p.alt]}。</p>` : ''}
+      ${verdict ? `<p class="say sm">${verdict}</p>` : ''}${kn ? '' : `<p class="dim">潜力是球探的估计范围。做一份球探报告就能看清（${K.scoutFee(C) ? K.scoutFee(C) + ' 万' : '免费'}）。</p>`}
+      <div class="acts"><button class="pri" data-act="talk" data-id="${p.id}" ${why ? `disabled title="${why}"` : ''}>${why ? why : '转会谈判'}</button>
+        ${p.club ? `<button data-act="loan" data-id="${p.id}" ${lw ? `disabled title="${lw}"` : ''}>租借（${wan(K.loanFee(p))}）</button>` : ''}
+        ${kn ? '' : `<button data-act="scout" data-id="${p.id}">球探报告（${K.scoutFee(C) ? K.scoutFee(C) + ' 万' : '免费'}）</button>`}
+        <button data-act="short" data-id="${p.id}" data-m="1">${star ? '取消关注' : '★ 关注'}</button><button data-act="close">关闭</button></div>`, 'talkm');
   }
   function talkModal() {
     const t = C.talk, p = C.players[t.pid] || {}, cash = mine().money;
-    const quick = [0.7, 0.8, 0.9, 1].map((k) => { const v = Math.round(t.ask * k / 10) * 10; return `<button data-act="offer" data-v="${v}" ${v > cash ? 'disabled' : ''}>${k === 1 ? '照价' : `砍到 ${k * 10} 成`}<small>${wan(v)}</small></button>`; }).join('');
-    modal(`<h3>转会谈判</h3><div class="tk"><b>${esc(p.name || '')}</b><i class="pos ${p.pos}">${POS_NAME[p.pos] || ''}</i><span>${p.age} 岁 · 能力 ${p.ovr} · 潜力 ${potText(p, t.state === 'deal')}</span>${trait(p)}</div>
+    const swaps = p.club && t.state === 'open' ? K.squad(C, C.clubId).filter((q) => K.swapOk(C, q) && K.swapValue(q) < t.ask).sort((a, b) => K.value(b) - K.value(a)) : [];
+    const sp = t.swap && C.players[t.swap] && K.swapOk(C, C.players[t.swap]) ? C.players[t.swap] : null, sv = sp ? K.swapValue(sp) : 0;
+    const quick = [0.7, 0.8, 0.9, 1].map((k) => { const tot = Math.round(t.ask * k / 10) * 10, v = Math.max(0, tot - sv); return `<button data-act="offer" data-v="${v}" ${v > cash ? 'disabled' : ''}>${k === 1 ? '照价' : `砍到 ${k * 10} 成`}<small>${wan(v)}${sp ? ' + 人' : ''}</small></button>`; }).join('');
+    modal(`<h3>转会谈判</h3><div class="tk"><b>${esc(p.name || '')}</b>${p.pos ? posTag(p) : ''}<span>${p.age} 岁 · 能力 ${p.ovr} · 潜力 ${potText(p, t.state === 'deal' || K.known(C, p))}</span>${trait(p)}</div>
       <p class="say">${esc(t.msg)}</p>
       ${t.state === 'open' ? `<div class="pat">对方的耐心 ${[0, 1, 2].map((i) => `<i class="${i < t.pat ? 'on' : ''}"></i>`).join('')}<span>你的资金 ${wan(cash)}</span></div>
-        <div class="quick">${quick}</div><div class="own"><input id="offerAmt" type="number" step="10" min="0" value="${Math.round(t.ask * 0.85 / 10) * 10}"><span>万</span><button class="pri" data-act="offer" data-v="input">出价</button><button data-act="talkend">不谈了</button></div>`
+        ${swaps.length ? `<div class="swap"><span>加一名球员抵价</span><select id="swapP"><option value="">只出现金</option>${swaps.map((q) => `<option value="${q.id}" ${sp && sp.id === q.id ? 'selected' : ''}>${esc(q.name)}（${POS_NAME[q.pos]} ${q.ovr}，${q.age} 岁）抵 ${K.swapValue(q)} 万</option>`).join('')}</select></div>${sp ? `<p class="dim sm">对方按身价八折算 ${esc(sp.name)}：${wan(sv)}。下面的按钮只显示还要付的现金。</p>` : ''}` : ''}
+        <div class="quick">${quick}</div><div class="own"><input id="offerAmt" type="number" step="10" min="0" value="${Math.max(0, Math.round(t.ask * 0.85 / 10) * 10 - sv)}"><span>万${sp ? ` + ${esc(sp.name)}` : ''}</span><button class="pri" data-act="offer" data-v="input">出价</button><button data-act="talkend">不谈了</button></div>`
       : `<div class="acts"><button class="pri" data-act="talkend">${t.state === 'deal' ? '欢迎加入' : '知道了'}</button></div>`}`, 'talkm');
+  }
+
+  // —— 俱乐部：设施 + 青训 ——
+  function vClub() {
+    const cl = mine(), up = K.facUpkeep(C);
+    const fac = Object.keys(K.FAC).map((k) => { const F = K.FAC[k], l = K.facLv(C, k), cost = K.facCost(C, k);
+      return `<div class="fac"><div class="fh"><b>${F.name}</b><span class="pips">${[1, 2, 3, 4, 5].map((i) => `<i class="${i <= l ? 'on' : ''}"></i>`).join('')}</span></div>
+        <p class="fl">${F.lv[l - 1]}</p><p class="ft">${F.tip(l)}</p>${cost != null ? `<p class="fn dim">下一级：${F.tip(l + 1)}</p>` : '<p class="fn ok2">已经是最高级</p>'}
+        <button class="${cost != null && cl.money >= cost ? 'pri' : ''}" data-act="fac" data-v="${k}" ${cost == null || cl.money < cost ? 'disabled' : ''}>${cost == null ? '满级' : `升级 · ${wan(cost)}`}</button></div>`; }).join('');
+    const Y = C.youth;
+    const yb = Y ? `<div class="box"><h4>青训新苗 <small>还能签 ${Y.left} 个 · 第 ${Y.until} 轮之前有效</small></h4><div class="ylist">${Y.list.map((c, i) => `<div class="yc ${c.signed ? 'done' : ''}"><div class="fh">${posTag(c)}<b>${esc(c.name)}</b><span>${c.age} 岁</span></div>
+        <div class="kv"><span>能力<b>${c.ovr}</b></span><span>潜力<b>${c.pot}</b></span></div>${c.trait ? `<p>${trait(c)}</p>` : ''}<p class="dim">青训教练：${c.say}。</p>
+        ${c.signed ? '<s class="ok">已签下</s>' : `<button class="${Y.left > 0 ? 'pri' : ''}" data-act="ysign" data-v="${i}" ${Y.left > 0 ? '' : 'disabled'}>签下</button>`}</div>`).join('')}</div>
+        <p class="dim">潜力是他将来能长到的上限。年轻人上场比赛、训练选「带年轻人」、训练场升级、外租出去踢比赛，都能让他长得更快。</p></div>`
+      : `<div class="box"><h4>青训新苗</h4><p class="dim">每个赛季开始时，青训营会推荐 ${K.FAC.youth.tip(K.facLv(C, 'youth')).match(/\d+/)[0]} 个孩子让你挑两个。青训营等级越高，人越多、起点越高。</p></div>`;
+    return `<div class="finbar"><span>资金 <b class="${cl.money < 0 ? 'neg' : ''}">${wan(cl.money)}</b></span><span>设施维护 <b>${wan(up)}</b> / 轮</span><span>设施总等级 <b>${Object.keys(K.FAC).reduce((a, k) => a + K.facLv(C, k), 0)} / 25</b></span></div>
+      ${yb}<div class="box"><h4>俱乐部设施 <small>花钱升级，马上见效；每高一级每轮多 4 万维护费</small></h4><div class="facs">${fac}</div></div>`;
   }
 
   // —— 联赛 ——
@@ -211,7 +301,8 @@ export function initManager(api) {
     const gm = gimUsed.length || gimOpp.length ? `<p class="dim gimr">${gimUsed.length ? `你用了奇招：${gimUsed.join('、')}。` : ''}${gimOpp.length ? `对方用了：${gimOpp.join('、')}。` : ''}</p>` : '';
     const net = R.fin.reduce((s, x) => s + x[1], 0);
     modal(`<h3>第 ${R.r + 1} 轮战报</h3><div class="big ${df > 0 ? 'w' : df < 0 ? 'l' : 'd'}"><span>${info(m.h).name}</span><b>${m.score[0]} - ${m.score[1]}</b><span>${info(m.a).name}</span></div>
-      <div class="gl2"><div>${gl[0]}</div><div>${gl[1]}</div></div>${src}${gm}
+      <div class="gl2"><div>${gl[0]}</div><div>${gl[1]}</div></div>${m.motm ? `<p class="motm">全场最佳　<b>${esc(m.motm.name)}</b> <span class="rt ${rtCls(m.motm.r)}">${m.motm.r.toFixed(1)}</span> <small class="dim">${info(m.motm.side ? m.a : m.h).short}</small></p>` : ''}
+      ${m.rt ? `<h5>我方球员评分</h5><div class="rtg">${m.rt[i].map((x) => `<span class="${x.r >= 7.5 ? 'hi' : ''}"><i class="pos ${x.pos === 'WB' ? 'DF' : x.pos === 'AM' ? 'MF' : x.pos}"></i>${esc(x.name)}${x.g ? ` <small>⚽${x.g > 1 ? '×' + x.g : ''}</small>` : ''}${x.red ? ' <small class="neg">红牌</small>' : ''}<b class="rt ${rtCls(x.r)}">${x.r.toFixed(1)}</b></span>`).join('')}</div>` : ''}${src}${gm}
       <div class="g2 rep"><div><h5>其他场次</h5>${R.others.map((x) => `<p>${info(x.h).short} <b>${x.score[0]} - ${x.score[1]}</b> ${info(x.a).short}</p>`).join('')}
         <h5>联赛排名</h5><p class="rk">第 <b>${R.rankAfter}</b> 名${R.rankBefore && R.rankBefore !== R.rankAfter ? `（${R.rankBefore > R.rankAfter ? '↑' : '↓'} 上一轮第 ${R.rankBefore}）` : ''}</p></div>
         <div><h5>本轮收支 <b class="${net < 0 ? 'neg' : 'pos'}">${net > 0 ? '+' : ''}${wan(net)}</b></h5>${R.fin.map(([k, v]) => `<p>${k}<b class="${v < 0 ? 'neg' : ''}">${v > 0 ? '+' : ''}${v}</b></p>`).join('')}</div></div>
@@ -234,11 +325,19 @@ export function initManager(api) {
   // —— 比赛日 ——
   function matchDay() {
     const iss = K.lineupIssues(C, C.clubId);
-    if (iss.length) return modal(`<h3>阵容有问题</h3><p class="say">${iss.map((x) => `${SLOT_NAME[x.n]}：${esc(x.why)}`).join('<br>')}</p><div class="acts"><button class="pri" data-act="fix">自动补位</button><button data-act="close">我自己调</button></div>`);
-    const fx = K.nextFixture(C), mr = K.lineRatings(C, C.clubId), or = K.lineRatings(C, fx.opp);
-    const xi = (cid) => C.clubs[cid].lineup.map((pid, n) => { const p = C.players[pid]; return `<p><small>${SLOT_NAME[n]}</small>${esc(p.name)}<b>${p.ovr}</b></p>`; }).join('');
+    if (iss.length) return modal(`<h3>阵容有问题</h3><p class="say">${iss.map((x) => `${slotName(mine().tac.form, x.n)}：${esc(x.why)}`).join('<br>')}</p><div class="acts"><button class="pri" data-act="fix">自动补位</button><button data-act="close">我自己调</button></div>`);
+    const fx = K.nextFixture(C), ai0 = K.aiMarkOf(C, fx.opp, C.clubId);
+    if (C.mark && !C.clubs[fx.opp].lineup.includes(C.mark)) C.mark = null;
+    const mr = K.lineRatings(C, C.clubId, { marked: ai0, bonus: { mid: C.mark ? -K.MARK_COST : 0 } }), or = K.lineRatings(C, fx.opp, { marked: C.mark, bonus: { mid: ai0 ? -K.MARK_COST : 0 } });
+    const byRow = (cid) => C.clubs[cid].lineup.map((pid, n) => [pid, n]).sort((a, b) => { const F = formOf(C.clubs[cid].tac.form).slots; return F[a[1]][2] - F[b[1]][2] || F[a[1]][3] - F[b[1]][3]; });
+    const xi = (cid) => byRow(cid).map(([pid, n]) => { const p = C.players[pid]; return `<p><small>${slotName(C.clubs[cid].tac.form, n)}</small>${esc(p.name)}${C.clubs[cid].cap === pid ? '<i class="cap s">C</i>' : ''}${pid === C.mark || pid === ai0 ? `<s class="warn">被盯防 −${K.MARK_HIT}</s>` : ''}<b>${p.ovr}</b></p>`; }).join('');
+    const edge = formEdge(mine().tac.form, C.clubs[fx.opp].tac.form), ai = ai0;
+    const opps = C.clubs[fx.opp].lineup.map((id) => C.players[id]).filter((q) => q && q.pos !== 'GK').sort((a, b) => b.ovr - a.ovr).slice(0, 5);
+    const markBox = `<div class="markb"><span>重点盯防</span><div class="seg">${[null, ...opps].map((q) => `<button data-act="mark" data-v="${q ? q.id : ''}" class="${(C.mark || null) === (q ? q.id : null) ? 'on' : ''}">${q ? `${esc(q.name)} <small>${q.ovr}</small>` : '不盯人'}</button>`).join('')}</div>
+      <p class="dim">派一个人全场贴身看住对方核心：他的能力 −${K.MARK_HIT}，但你的中场少一个帮手（中场 −${K.MARK_COST}）。</p>${ai ? `<p class="warn2">情报：${info(fx.opp).short}准备派人盯死你的 <b>${esc(C.players[ai].name)}</b>（他这场能力 −${K.MARK_HIT}）。可以考虑换个打法，或者让别人多承担进攻。</p>` : ''}</div>`;
     modal(`<h3>比赛日 · 第 ${C.round + 1} 轮</h3><div class="big"><span>${info(fx.h).name}</span><b>VS</b><span>${info(fx.a).name}</span></div>
-      <div class="g2 pre"><div><h5>${info(C.clubId).short} ${tacTags(mine().tac)}</h5>${ratingsHtml(mr)}<div class="xi">${xi(C.clubId)}</div></div><div><h5>${info(fx.opp).short} ${tacTags(C.clubs[fx.opp].tac)}</h5>${ratingsHtml(or)}<div class="xi">${xi(fx.opp)}</div></div></div>
+      ${edge.notes.length ? `<p class="edge">阵型对位：${edge.notes.join('；')}</p>` : ''}${markBox}
+      <div class="g2 pre"><div><h5>${info(C.clubId).short} · ${formOf(mine().tac.form).name} ${tacTags(mine().tac)}</h5>${ratingsHtml(mr)}<div class="xi">${xi(C.clubId)}</div></div><div><h5>${info(fx.opp).short} · ${formOf(C.clubs[fx.opp].tac.form).name} ${tacTags(C.clubs[fx.opp].tac)}</h5>${ratingsHtml(or)}<div class="xi">${xi(fx.opp)}</div></div></div>
       <div class="acts"><button class="pri" data-act="kick" data-v="1">进场指挥</button><button data-act="kick" data-v="0">交给助教（直接出结果）</button><button data-act="close">再调整一下</button></div>`, 'prem');
   }
   function simRound(list, onOne) {
@@ -289,10 +388,12 @@ export function initManager(api) {
     if (!md) return;
     const s = md.sides[me], on = onPitch(md, me);
     sig = on.map((f) => f.pid).join(',') + '|' + s.bench.join(',') + '|' + outSel + '|' + liveSig();
+    const fm = s.tac.form;
     const order = { GK: 0, DF: 1, MF: 2, FW: 3 };
-    const rows = on.slice().sort((a, b) => order[a.role] - order[b.role] || a.n - b.n).map((f) => { const p = C.players[f.pid]; return `<button class="cr ${outSel === f.pid ? 'on' : ''}" data-out="${f.pid}"><i class="pos ${f.role}">${POS_NAME[f.role]}</i><span>${esc(p.name)}${trait(p)}</span><b>${p.ovr}</b>${bar(s.stam[f.pid], f.pid)}</button>`; }).join('');
+    const rows = on.slice().sort((a, b) => order[a.role] - order[b.role] || a.n - b.n).map((f) => { const p = C.players[f.pid], sc = f.role === 'GK' ? 'GK' : slotCls(fm, f.n), pc = sc === 'WB' ? 'DF' : sc === 'AM' ? 'MF' : sc; return `<button class="cr ${outSel === f.pid ? 'on' : ''}" data-out="${f.pid}"><i class="pos ${pc}" title="${slotName(fm, f.n)}">${slotName(fm, f.n).slice(0, 2)}</i><span>${esc(p.name)}${trait(p)}</span><b>${p.ovr}</b>${bar(s.stam[f.pid], f.pid)}</button>`; }).join('');
     const bench = outSel ? `<h5>换谁上？<small>点替补完成换人</small></h5>${s.bench.map((pid) => { const p = C.players[pid]; return `<button class="cr in" data-in="${pid}"><i class="pos ${p.pos}">${POS_NAME[p.pos]}</i><span>${esc(p.name)}${trait(p)}</span><b>${p.ovr}</b>${bar(p.fit)}</button>`; }).join('') || '<p class="dim">替补席没人了。</p>'}` : '';
     $('#tab-coach').innerHTML = `<div class="cz"><h5>球队实时评分 <small>体能下降会拉低</small></h5><div class="rts sm">${[['att', '攻'], ['mid', '中'], ['def', '防'], ['gk', '门']].map(([k, n]) => `<span>${n}<b data-rt="${k}">${Math.round(s.raw[k])}</b></span>`).join('')}</div></div>
+      <div class="cz"><h5>阵型 <small>${formOf(s.tac.form).name}</small></h5><div class="fg">${FORM_KEYS.map((k) => `<button data-ct="form" data-v="${k}" class="${s.tac.form === k ? 'on' : ''}" title="${FORMS[k].tip}">${FORMS[k].name}</button>`).join('')}</div></div>
       ${['men', 'pas', 'prs', 'foc'].map((k) => `<div class="cz"><h5>${TAC[k].name}</h5><div class="seg sm">${SHORT[k].map((n, i) => `<button data-ct="${k}" data-v="${i}" class="${s.tac[k] === i ? 'on' : ''}" title="${TAC[k].opts[i][1]}">${n}</button>`).join('')}</div></div>`).join('')}
       ${gimHtml(s)}
       ${srcHtml()}
@@ -306,7 +407,7 @@ export function initManager(api) {
     const kn = md.M.stats[me].kinds, e = Object.entries(kn);
     return `<div class="cz"><h5>本场进攻来源 <small>射门 / 进球</small></h5>${e.length ? `<div class="srcs sm">${e.sort((a, b) => b[1][0] - a[1][0]).map(([k, v]) => `<span class="${v[1] ? 'hit' : ''}">${KINDS[k]}<b>${v[0]}/${v[1]}</b></span>`).join('')}</div>` : '<p class="dim">还没有射门。</p>'}</div>`;
   }
-  const liveSig = () => { const s = md.sides[me]; return JSON.stringify([s.gim, s.used, banned(md, me), md.M.stats[me].kinds]); };
+  const liveSig = () => { const s = md.sides[me]; return JSON.stringify([s.gim, s.used, banned(md, me), md.M.stats[me].kinds, s.tac]); };
   function coachUpdate() {
     if (!md) return;
     const s = md.sides[me], on = onPitch(md, me);
@@ -319,7 +420,7 @@ export function initManager(api) {
     if (!md) return;
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.gim) { const err = useGim(md, me, b.dataset.gim); if (err) toast(err); coachBuild(); }
-    else if (b.dataset.ct) { const err = setTac(md, me, b.dataset.ct, +b.dataset.v); if (err) toast(err); coachBuild(); }
+    else if (b.dataset.ct) { const k = b.dataset.ct, err = setTac(md, me, k, k === 'form' ? b.dataset.v : +b.dataset.v); if (err) toast(err); coachBuild(); }
     else if (b.dataset.out) { outSel = outSel === b.dataset.out ? null : b.dataset.out; if (md.sides[me].subs <= 0) { outSel = null; toast('换人名额用完了。'); } coachBuild(); }
     else if (b.dataset.in && outSel) { const err = sub(md, me, outSel, b.dataset.in); if (err) toast(err); outSel = null; coachBuild(); }
   });
@@ -335,18 +436,33 @@ export function initManager(api) {
       case 'fix': K.fixLineup(C, C.clubId); closeModal(); render(); return matchDay();
       case 'kick': return kick(d.v === '1');
       case 'train': C.train = d.v; return render();
-      case 'sel': sel = sel === d.id ? null : d.id; return render();
-      case 'swap': swap(sel, d.id); return render();
-      case 'auto': K.autoLineup(C, C.clubId); sel = null; return render();
+      case 'pick': pick(d.id); return render();
+      case 'slot': putSlot(+d.n); return render();
+      case 'unsel': sel = null; return render();
+      case 'sqsort': sqSort = d.v; return render();
+      case 'form': { if (mine().tac.form === d.v) return; mine().tac.form = d.v; K.refit(C, C.clubId); sel = null; toast(`改打 ${FORMS[d.v].name}，首发按新阵型重新站好了位置。`); return render(); }
+      case 'captain': { const cl = mine(); cl.cap = d.id; cl.capFix = true; toast(`${C.players[d.id].name} 戴上了队长袖标。`); return render(); }
+      case 'auto': K.autoLineup(C, C.clubId); sel = null; toast('已按当前阵型选出最强首发。'); return render();
       case 'list': { const p = C.players[d.id]; K.setListed(C, d.id, !p.listed); toast(p.listed ? `${p.name} 已挂牌，等其他俱乐部报价。` : `${p.name} 已取消挂牌。`); return render(); }
       case 'release': { const p = C.players[d.id]; return modal(`<h3>解约</h3><p class="say">和 ${esc(p.name)} 解约要付 ${wan(K.wage(p) * 2)} 补偿，他会成为自由球员。确定吗？</p><div class="acts"><button class="pri" data-act="release2" data-id="${p.id}">解约</button><button data-act="close">算了</button></div>`); }
       case 'release2': toast(K.release(C, d.id)); sel = null; closeModal(); return render();
       case 'tac': mine().tac[d.k] = +d.v; return render();
       case 'trtab': trTab = d.v; return render();
-      case 'mkpos': mk.pos = d.v; return render();
-      case 'mksrc': mk.src = d.v; return render();
+      case 'mk': mk[d.k] = d.v; return render();
+      case 'afford': mk.afford = !mk.afford; return render();
+      case 'pinfo': return pinfoModal(d.id);
+      case 'gotab': tab = d.v; return render();
+      case 'fac': toast(K.upgradeFac(C, d.v)); return render();
+      case 'ysign': toast(K.signYouth(C, +d.v)); return render();
+      case 'mark': K.setMark(C, d.v || null); return matchDay();
+      case 'short': { const on = K.toggleShort(C, d.id); toast(on ? `已关注 ${C.players[d.id].name}。` : '已取消关注。'); render(); if (d.m) pinfoModal(d.id); return; }
+      case 'scout': { toast(K.scoutPlayer(C, d.id)); render(); return pinfoModal(d.id); }
+      case 'loan': { toast(K.loanIn(C, d.id)); closeModal(); return render(); }
+      case 'lend': { toast(K.lendOut(C, d.id)); return render(); }
+      case 'recall': { toast(K.recall(C, d.id)); return render(); }
+      case 'shop': { toast(K.shopAround(C, d.id)); return render(); }
       case 'talk': K.startTalk(C, d.id); return talkModal();
-      case 'offer': { const v = d.v === 'input' ? +$('#offerAmt').value : +d.v; if (!(v > 0)) return toast('先填一个出价。'); K.offer(C, v); render(); return talkModal(); }
+      case 'offer': { const v = d.v === 'input' ? +$('#offerAmt').value : +d.v; if (!(v >= 0) || (v === 0 && !C.talk.swap)) return toast('先填一个出价。'); K.offer(C, v, C.talk.swap || null); render(); return talkModal(); }
       case 'talkend': C.talk = null; closeModal(); return render();
       case 'bidok': toast(K.acceptBid(C, +d.id)); return render();
       case 'bidup': toast(K.counterBid(C, +d.id)); return render();
@@ -361,6 +477,7 @@ export function initManager(api) {
     ev.stopPropagation();
     act(t.dataset.act, t.dataset, t);
   });
+  modalBox.addEventListener('change', (ev) => { if (ev.target.id === 'swapP' && C && C.talk) { C.talk.swap = ev.target.value || null; talkModal(); } });
   $('#oNav').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) { tab = b.dataset.tab; sel = null; render(); } });
 
   // —— 标题画面 ——
@@ -373,7 +490,7 @@ export function initManager(api) {
     C = K.newCareer(b.dataset.club, +b.dataset.seed);
     openOffice();
     modal(`<h3>欢迎上任</h3><p class="say">你现在是${info(C.clubId).name}的主教练兼经理。<br>董事会的赛季目标：<b>${K.goalText(C.board.goal)}</b>。</p>
-      <ul class="tips"><li><b>阵容</b>：排首发，注意体能条——连续踢的人会累。</li><li><b>战术</b>：心态、传球、逼抢、进攻重点，各有利弊，看对手的打法来定。</li><li><b>转会</b>：买人可以砍价，卖人可以抬价。</li><li><b>比赛日</b>：进场后在右侧「指挥」面板随时改战术、换人；中场还能训话。</li></ul>
+      <ul class="tips"><li><b>阵容</b>：7 种阵型任选，点两名球员就能互换；注意体能和状态。</li><li><b>战术</b>：心态、传球、逼抢、进攻重点，各有利弊，看对手的打法来定。</li><li><b>转会</b>：买人可以砍价，卖人可以抬价。</li><li><b>比赛日</b>：进场后在右侧「指挥」面板随时改战术、换人；中场还能训话。</li></ul>
       <div class="acts"><button class="pri" data-act="close">开始工作</button></div>`, 'repm');
   });
   homeHint();

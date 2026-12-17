@@ -246,7 +246,7 @@ export function* counterAttack(M, team, p) {
   const opp = other(M, team), g = team.dir, P = team.players;
   M.replayFrom = Math.max(0, M.tick - 40); M.keyTicks.length = 0;
   M.ctx = 'counter';
-  const fwds = uniq([P[9], P[8], P[10], P[7], P[5]]).filter((q) => q !== p && q.role !== 'DF' && q.n !== 6 && q.stun <= 0 && !q.off);
+  const fwds = uniq([P[9], P[8], P[10], P[7], P[5]]).filter((q) => q !== p && q.role !== 'DF' && !q.dm && q.stun <= 0 && !q.off);
   if (fwds.length < 2) return null;
   say(M, M.pick([`${team.short}断球后立刻打反击！`, `机会！${opp.short}的防线还压在前面，${team.short}快速反击。`, `${p.name}拿球就往前送，${team.short}由守转攻。`]));
   // 刚丢球的人就在身边：直接拉人

@@ -33,19 +33,70 @@ export const TRAITS = {
   iron: { name: '铁人', tip: '比赛里体能消耗少四成', pos: ['DF', 'MF', 'FW'] },
   glass: { name: '玻璃人', tip: '受伤概率是别人的两倍多', pos: ['DF', 'MF', 'FW'] },
   star: { name: '超新星', tip: '成长速度很快（只给年轻人）', pos: ['DF', 'MF', 'FW'], young: true },
+  engine: { name: '永动机', tip: '踢翼卫时能力 +3', pos: ['DF', 'MF'] },
+  spot: { name: '定位球专家', tip: '首发时球队角球、任意球更有威胁（进攻 +1）', pos: ['DF', 'MF', 'FW'] },
 };
 
 // AI 俱乐部的战术性格：men 心态 0–4，pas 传球 0–2，prs 逼抢 0–2，foc 进攻重点 0–2
 export const IDENT = {
-  ember: { men: 3, pas: 1, prs: 2, foc: 2 },
-  harbor: { men: 2, pas: 2, prs: 1, foc: 1 },
-  egret: { men: 3, pas: 2, prs: 1, foc: 0 },
-  lion: { men: 4, pas: 1, prs: 1, foc: 2 },
-  jade: { men: 1, pas: 0, prs: 0, foc: 1 },
-  wisteria: { men: 2, pas: 2, prs: 1, foc: 0 },
-  obsidian: { men: 1, pas: 1, prs: 0, foc: 1 },
-  storm: { men: 3, pas: 1, prs: 2, foc: 2 },
+  ember: { men: 3, pas: 1, prs: 2, foc: 2, form: '433' },
+  harbor: { men: 2, pas: 2, prs: 1, foc: 1, form: '4231' },
+  egret: { men: 3, pas: 2, prs: 1, foc: 0, form: '433' },
+  lion: { men: 4, pas: 1, prs: 1, foc: 2, form: '343' },
+  jade: { men: 1, pas: 0, prs: 0, foc: 1, form: '442' },
+  wisteria: { men: 2, pas: 2, prs: 1, foc: 0, form: '352' },
+  obsidian: { men: 1, pas: 1, prs: 0, foc: 1, form: '532' },
+  storm: { men: 3, pas: 1, prs: 2, foc: 2, form: '433' },
 };
+
+// —— 阵型 ——
+// 11 个槽位的顺序在所有阵型里含义一样（比赛引擎按槽位找人：1/4 边路后卫、8/10 两翼、9 中锋），阵型只改站位、角色和位置类别。
+// 每个槽位：[位置类别, 引擎角色, 纵向站位, 横向站位, 名称, 标记]
+// 位置类别除了 门将 GK / 后卫 DF / 中场 MF / 前锋 FW，还有 翼卫 WB（后卫、中场都能踢）和 攻击型中场 AM（中场、前锋都能踢）
+// n：后卫/中场/前锋的人数，用来算阵型之间的克制；mod：阵型本身对三条线的加减
+const sl = (cls, role, ax, az, name, flag) => [cls, role, ax, az, name, flag];
+const GK = sl('GK', 'GK', -49, 0, '门将'), LB = sl('DF', 'DF', -30, -21, '左后卫'), RB = sl('DF', 'DF', -30, 21, '右后卫');
+const CBL = sl('DF', 'DF', -34, -7, '中后卫'), CBR = sl('DF', 'DF', -34, 7, '中后卫');
+const CB3L = sl('DF', 'DF', -35, -11, '左中卫'), CB3R = sl('DF', 'DF', -35, 11, '右中卫'), CB3C = sl('DF', 'DF', -37, 0, '中中卫');
+export const FORMS = {
+  433: { name: '4-3-3', n: [4, 3, 3], mod: { att: 1, mid: 0, def: -0.5 }, push: 0,
+    tip: '三个前锋，两个边锋拉开宽度。进攻火力足，中场只有三个人。',
+    slots: [GK, LB, CBL, CBR, RB, sl('MF', 'MF', -14, -11, '左中场'), sl('MF', 'MF', -19, 0, '后腰', 'dm'), sl('MF', 'MF', -14, 11, '右中场'), sl('FW', 'FW', 2, -22, '左边锋'), sl('FW', 'FW', 6, 0, '中锋'), sl('FW', 'FW', 2, 22, '右边锋')] },
+  442: { name: '4-4-2', n: [4, 4, 2], mod: { att: 0, mid: 0, def: 0.5 }, push: 0,
+    tip: '经典双前锋。两个边前卫攻守兼顾，防守时四四两条线很整齐。',
+    slots: [GK, LB, CBL, CBR, RB, sl('MF', 'MF', -16, -7, '中前卫'), sl('MF', 'MF', -18, 6, '中前卫', 'dm'), sl('FW', 'FW', 3, 7, '影锋'), sl('MF', 'FW', -8, -24, '左前卫'), sl('FW', 'FW', 6, -3, '中锋'), sl('MF', 'FW', -8, 24, '右前卫')] },
+  4231: { name: '4-2-3-1', n: [4, 5, 1], mod: { att: 0, mid: 0.5, def: 0.5 }, push: 0,
+    tip: '双后腰保护后防，前腰和两个边前卫支援单箭头。攻守平衡，最稳的阵型。',
+    slots: [GK, LB, CBL, CBR, RB, sl('MF', 'MF', -18, -6, '后腰'), sl('MF', 'MF', -19, 6, '后腰', 'dm'), sl('AM', 'MF', -4, 0, '前腰'), sl('AM', 'FW', 0, -22, '左边前卫'), sl('FW', 'FW', 6, 0, '中锋'), sl('AM', 'FW', 0, 22, '右边前卫')] },
+  4141: { name: '4-1-4-1', n: [4, 5, 1], mod: { att: -1.5, mid: 1, def: 1 }, push: -0.1,
+    tip: '五个中场堵住中路，单后腰扫荡。不容易丢球，但前场只有一个人。',
+    slots: [GK, LB, CBL, CBR, RB, sl('MF', 'MF', -12, -8, '中前卫'), sl('MF', 'MF', -21, 0, '后腰', 'dm'), sl('MF', 'MF', -12, 8, '中前卫'), sl('MF', 'FW', -7, -24, '左前卫'), sl('FW', 'FW', 5, 0, '中锋'), sl('MF', 'FW', -7, 24, '右前卫')] },
+  352: { name: '3-5-2', n: [3, 5, 2], mod: { att: 0.5, mid: 0.5, def: -0.5 }, push: 0.05,
+    tip: '三中卫加两个翼卫，中场人多，前面双前锋。翼卫要能跑，边路身后是弱点。',
+    slots: [GK, sl('WB', 'DF', -22, -25, '左翼卫'), CB3L, CB3R, sl('WB', 'DF', -22, 25, '右翼卫'), sl('MF', 'MF', -13, -9, '中前卫'), CB3C, sl('MF', 'MF', -13, 9, '中前卫'), sl('MF', 'MF', -20, 0, '后腰', 'dm'), sl('FW', 'FW', 6, -4, '中锋'), sl('FW', 'FW', 5, 5, '前锋')] },
+  532: { name: '5-3-2', n: [5, 3, 2], mod: { att: -1.5, mid: -0.5, def: 2 }, push: -0.2,
+    tip: '五个后卫站成一排，禁区前很难被打穿。进攻主要靠反击和定位球。',
+    slots: [GK, sl('WB', 'DF', -29, -25, '左翼卫'), CB3L, CB3R, sl('WB', 'DF', -29, 25, '右翼卫'), sl('MF', 'MF', -15, -9, '中前卫'), CB3C, sl('MF', 'MF', -15, 9, '中前卫'), sl('MF', 'MF', -20, 0, '后腰', 'dm'), sl('FW', 'FW', 5, -4, '中锋'), sl('FW', 'FW', 4, 5, '前锋')] },
+  343: { name: '3-4-3', n: [3, 4, 3], mod: { att: 1.5, mid: -0.5, def: -1.5 }, push: 0.15,
+    tip: '三中卫、三前锋，翼卫压上就是五人进攻。最凶的阵型，被反击时后面只有三个人。',
+    slots: [GK, sl('WB', 'DF', -20, -26, '左翼卫'), CB3L, CB3R, sl('WB', 'DF', -20, 26, '右翼卫'), sl('MF', 'MF', -16, -6, '中前卫', 'dm'), CB3C, sl('MF', 'MF', -16, 6, '中前卫'), sl('FW', 'FW', 2, -20, '左边锋'), sl('FW', 'FW', 6, 0, '中锋'), sl('FW', 'FW', 2, 20, '右边锋')] },
+};
+export const FORM_KEYS = ['433', '442', '4231', '4141', '352', '532', '343'];
+const NUMS = [1, 3, 4, 5, 2, 8, 6, 10, 11, 9, 7];
+export const formOf = (k) => FORMS[k] || FORMS[433];
+// 交给比赛引擎的站位表：[角色, 纵, 横, 球衣号, 标记]
+export const engineForm = (k) => formOf(k).slots.map((s, n) => [s[1], s[2], s[3], NUMS[n], s[5]]);
+// 阵型克制：中场人多压人少；三前锋冲三中卫；对方五后卫时禁区里挤；自己三中卫碰上三前锋身后空。返回加减和说明
+export function formEdge(a, b) {
+  const A = formOf(a), B = formOf(b), out = { att: 0, mid: 0, def: 0, notes: [] };
+  const dm = Math.max(-2, Math.min(2, A.n[1] - B.n[1]));
+  if (dm) { out.mid += dm; out.notes.push(`中场 ${A.n[1]} 人对 ${B.n[1]} 人：中场 ${dm > 0 ? '+' : ''}${dm}`); }
+  if (A.n[2] >= 3 && B.n[0] <= 3) { out.att += 1.5; out.notes.push('三前锋正面冲击对方三中卫：进攻 +1.5'); }
+  if (B.n[0] >= 5) { out.att -= 1; out.notes.push('对方五个后卫，禁区前很挤：进攻 −1'); }
+  if (A.n[0] <= 3 && B.n[2] >= 3) { out.def -= 1.5; out.notes.push('三中卫碰上三前锋，边路身后空：防守 −1.5'); }
+  if (A.n[2] === 1 && B.n[0] <= 3) { out.att -= 0.5; out.notes.push('单前锋被对方三中卫包夹：进攻 −0.5'); }
+  return out;
+}
 
 export const TAC = {
   men: {
@@ -80,9 +131,11 @@ export const TAC = {
   },
 };
 
-export const SLOT_POS = ['GK', 'DF', 'DF', 'DF', 'DF', 'MF', 'MF', 'MF', 'FW', 'FW', 'FW'];
-export const SLOT_NAME = ['门将', '左后卫', '中后卫', '中后卫', '右后卫', '左中场', '后腰', '前腰', '左边锋', '中锋', '右边锋'];
-export const POS_NAME = { GK: '门将', DF: '后卫', MF: '中场', FW: '前锋' };
+export const SLOT_POS = FORMS[433].slots.map((s) => s[0]);
+export const SLOT_NAME = FORMS[433].slots.map((s) => s[4]);
+export const slotCls = (form, n) => formOf(form).slots[n][0];
+export const slotName = (form, n) => formOf(form).slots[n][4];
+export const POS_NAME = { GK: '门将', DF: '后卫', MF: '中场', FW: '前锋', WB: '翼卫', AM: '攻击中场' };
 
 // 无厘头奇招：比赛中在「指挥」面板里用。toggle 可以开关，once 每场一次
 export const GIM = {

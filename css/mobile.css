@@ -98,3 +98,25 @@
 .mob .mcard .acts { margin-top: 12px; }
 .mob .gl2 { gap: 0 40px; }
 .mob #toast { bottom: 56px; }
+
+/* —— 经理玩法新增（阵型、转会、俱乐部） —— */
+.mob .forms { gap: 4px; }
+.mob .forms button { padding: 7px 0; font-size: 12px; }
+.mob .ftip { font-size: 12px; }
+.mob .pitch { height: 360px; }
+.mob .chip { width: 78px; padding: 3px 4px 4px; }
+.mob .chip small { font-size: 9px; }
+.mob .chip > b { font-size: 12.5px; margin: 0 0 2px; }
+.mob .chip span u { font-size: 13px; }
+.mob .finbar { padding: 6px 10px; gap: 4px 14px; font-size: 12px; margin-bottom: 8px; }
+.mob .finbar b { font-size: 13px; }
+.mob .filt { gap: 6px; }
+.mob .filt .seg button, .mob .seg.sorts button { padding: 6px 9px; font-size: 12px; }
+.mob .tb { font-size: 12.5px; }
+.mob .tb td { padding: 5px 4px; }
+.mob .facs { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.mob .ylist { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.mob .fac, .mob .yc { padding: 9px 10px 8px; }
+.mob .markb { padding: 8px 10px; }
+.mob .markb .seg button { padding: 6px 8px; font-size: 12px; }
+.mob .rtg { gap: 0 20px; }

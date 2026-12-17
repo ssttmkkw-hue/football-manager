@@ -1,14 +1,20 @@
 // 比赛日：把生涯里的两支球队接到比赛引擎上。体能随比赛消耗并实时折算成球队评分，
 // 换人、场边改战术、中场训话都在这里；玩家的比赛和后台模拟的比赛用的是同一套
 import { newMatch } from '../sim/flow.js';
-import { step, setTactics, logEv, say } from '../sim/engine.js';
-import { clubInfo, rateXI, toEngine, engineTac, benchOf, effOvr, matchSeed } from './career.js';
-import { TAC, GIM } from './data.js';
+import { step, setTactics, logEv, say, applyForm } from '../sim/engine.js';
+import { clubInfo, rateXI, toEngine, engineTac, benchOf, effOvr, matchSeed, autoCaptain, aiMarkOf, MARK_COST } from './career.js';
+import { TAC, GIM, FORMS, engineForm, formEdge, slotCls } from './data.js';
 import { sigOf } from '../sim/legends.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const PLAYER_EDGE = { att: 2.5, mid: 1.5, def: 1.5 };
+// 一方此刻的加成：主场 + 照顾玩家 + 训练 + 队长 + 阵型克制
+function bonusOf(s, o, md) {
+  const e = formEdge(s.tac.form, o.tac.form), on = (i, pid) => !md || md.M.teams[i].players.some((f) => f.pid === pid && !f.off);
+  const capOn = s.cap && on(s.i, s.cap) ? s.capV : 0, mk = s.mark && on(o.i, s.mark) ? MARK_COST : 0;      // 派人盯防：自己中场少一个帮手
+  return { att: s.bonus.att + e.att + capOn, mid: s.bonus.mid + e.mid + capOn - mk, def: s.bonus.def + e.def + capOn };
+}
 export function createMatchDay(C, hid, aid, o = {}) {
   const sides = [hid, aid].map((cid, i) => {
     const cl = C.clubs[cid], user = cid === C.clubId && !o.auto, mine = cid === C.clubId;
@@ -17,14 +23,17 @@ export function createMatchDay(C, hid, aid, o = {}) {
     if (mine) { bonus.att += PLAYER_EDGE.att; bonus.mid += PLAYER_EDGE.mid; bonus.def += PLAYER_EDGE.def; }
     if (mine && C.train === 'att') bonus.att += 1.5;
     if (mine && C.train === 'def') bonus.def += 1.5;
-    return { cid, i, user, tac: { ...cl.tac }, xi: cl.lineup.slice(), bench: benchOf(C, cid), subs: 5, stam: {}, mins: {}, talk: 0, bonus, lastSub: 0, usedSubs: 0,
-      gim: {}, used: {}, debuff: null, banUntil: -1, sick: null };
+    // 队长在场：全队 +0.5（有「队长」特点的再 +0.5）
+    const cap = autoCaptain(C, cid), capP = cap && C.players[cap];
+    return { cid, i, user, tac: { form: '433', ...cl.tac }, xi: cl.lineup.slice(), bench: benchOf(C, cid), subs: 5, stam: {}, mins: {}, talk: 0, bonus, lastSub: 0, usedSubs: 0,
+      gim: {}, used: {}, debuff: null, banUntil: -1, sick: null, cap, capV: capP ? (capP.trait === 'leader' ? 1 : 0.5) : 0, formTry: false,
+      mark: mine ? (C.mark && C.clubs[i ? hid : aid].lineup.includes(C.mark) ? C.mark : null) : aiMarkOf(C, cid, i ? hid : aid) };
   });
-  const clubs = sides.map((s) => {
+  const clubs = sides.map((s, i) => {
     const info = clubInfo(s.cid);
-    const ents = s.xi.map((pid, n) => ({ p: C.players[pid], cls: ['GK', 'DF', 'DF', 'DF', 'DF', 'MF', 'MF', 'MF', 'FW', 'FW', 'FW'][n], n }));
-    const r = rateXI(ents, s.tac, { bonus: s.bonus });
-    return { id: info.id, name: info.name, short: info.short, kit: info.kit, alt: info.alt, rating: toEngine(r), squad: s.xi.map((pid) => C.players[pid].name), tac: engineTac(s.tac, s.user, r.maestro) };
+    const ents = s.xi.map((pid, n) => ({ p: C.players[pid], cls: slotCls(s.tac.form, n), n }));
+    const r = rateXI(ents, s.tac, { bonus: bonusOf(s, sides[1 - i]), marked: sides[1 - i].mark });
+    return { id: info.id, name: info.name, short: info.short, kit: info.kit, alt: info.alt, rating: toEngine(r), squad: s.xi.map((pid) => C.players[pid].name), tac: engineTac(s.tac, s.user, r.maestro), form: engineForm(s.tac.form) };
   });
   // 经理模式：名场面是偶尔一次的 SSR（classicRate），平时的进球靠战术套路
   const M = newMatch({ home: clubs[0], away: clubs[1], style: o.style ?? 1, seed: o.seed, mgr: true, classicRate: o.classicRate ?? 0.05 });
@@ -45,10 +54,10 @@ export function onPitch(md, i) {
 export function rerate(md) {
   const { C, M } = md;
   md.sides.forEach((s, i) => {
-    const ents = onPitch(md, i).map((f) => ({ p: C.players[f.pid], cls: f.role, n: f.n }));
-    const dv = s.debuff && M.clock < s.debuff.until ? s.debuff.v : 0;
-    const b = { att: s.bonus.att + s.talk - dv, mid: s.bonus.mid + s.talk - dv, def: s.bonus.def + s.talk - dv };
-    const r = rateXI(ents, s.tac, { stam: s.stam, late: M.clock > 75 * 60, bonus: b });
+    const ents = onPitch(md, i).map((f) => ({ p: C.players[f.pid], cls: f.role === 'GK' ? 'GK' : slotCls(s.tac.form, f.n), n: f.n }));
+    const dv = s.debuff && M.clock < s.debuff.until ? s.debuff.v : 0, b0 = bonusOf(s, md.sides[1 - i], md);
+    const b = { att: b0.att + s.talk - dv, mid: b0.mid + s.talk - dv, def: b0.def + s.talk - dv };
+    const r = rateXI(ents, s.tac, { stam: s.stam, late: M.clock > 75 * 60, bonus: b, marked: md.sides[1 - i].mark });
     s.raw = r;
     Object.assign(M.teams[i].rating, toEngine(r));
     const et = Object.assign(M.teams[i].tac, engineTac(s.tac, s.user, r.maestro));
@@ -87,9 +96,14 @@ export function tick(md) {
   if (md.dirty || M.clock - md.lastRate > 110) rerate(md);
 }
 
-// AI 教练：60 分钟后换下最累的人
+// AI 教练：落后时换成进攻阵型、领先一球守最后几分钟换五后卫；60 分钟后换下最累的人
 function aiCoach(md, s, i) {
   const { C, M } = md;
+  const d = M.score[i] - M.score[1 - i], min = M.clock / 60;
+  if (!s.formTry && M.live && min > 62) {
+    if (d < 0 && min < 85 && M.chance(0.004)) { s.formTry = true; const f = s.tac.form === '343' ? '433' : '343'; setTac(md, i, 'form', f); }
+    else if (d === 1 && min > 80 && M.chance(0.01)) { s.formTry = true; if (s.tac.form !== '532') setTac(md, i, 'form', '532'); }
+  }
   if (M.clock < 58 * 60 || s.usedSubs >= 3 || M.clock - s.lastSub < 6 * 60 || !M.live) return;
   let worst = null;
   for (const f of onPitch(md, i)) if (f.role !== 'GK' && s.stam[f.pid] < 64 && (!worst || s.stam[f.pid] < s.stam[worst.pid])) worst = f;
@@ -189,8 +203,14 @@ export function setTac(md, i, key, v) {
   if (s.user && banned(md, i)) return '你被赶上看台了，暂时不能指挥。';
   if (s.tac[key] === v) return;
   s.tac[key] = v;
-  say(M, `${M.teams[i].short}的主教练在场边大喊——${TAC[key].name}改为「${TAC[key].opts[v][0]}」！`, 1);
-  logEv(M, '📣', `${TAC[key].name} → ${TAC[key].opts[v][0]}`, i);
+  if (key === 'form') {
+    applyForm(M, M.teams[i], engineForm(v));
+    say(M, `${M.teams[i].short}变阵了——改打 ${FORMS[v].name}！`, 1);
+    logEv(M, '📋', `阵型 → ${FORMS[v].name}`, i);
+  } else {
+    say(M, `${M.teams[i].short}的主教练在场边大喊——${TAC[key].name}改为「${TAC[key].opts[v][0]}」！`, 1);
+    logEv(M, '📣', `${TAC[key].name} → ${TAC[key].opts[v][0]}`, i);
+  }
   rerate(md);
 }
 // 中场训话。kind: praise 表扬 / calm 冷静布置 / rage 怒吼
@@ -218,7 +238,9 @@ export function result(md) {
     for (const pid in s.mins) stam[pid] = s.stam[pid];
     for (const f of M.teams[i].players) if (f.off && !reds.includes(f.pid)) reds.push(f.pid);
   });
-  return { h: md.sides[0].cid, a: md.sides[1].cid, score: [...M.score], goals: md.goals.slice(), reds, mins, stam, stats: M.stats.map((x) => ({ ...x, kinds: { ...x.kinds } })), gims: md.sides.map((s) => Object.keys(s.used).filter((k) => GIM[k] && s.used[k])) };
+  const cls = {};
+  md.sides.forEach((s, i) => { for (const f of M.teams[i].players) if (f.pid && s.mins[f.pid] > 0) cls[f.pid] = f.role === 'GK' ? 'GK' : slotCls(s.tac.form, f.n); });
+  return { h: md.sides[0].cid, a: md.sides[1].cid, score: [...M.score], goals: md.goals.slice(), reds, mins, stam, cls, stats: M.stats.map((x) => ({ ...x, kinds: { ...x.kinds } })), gims: md.sides.map((s) => Object.keys(s.used).filter((k) => GIM[k] && s.used[k])) };
 }
 // 一口气模拟到终场（后台场次 / 快速模拟）
 export function runToEnd(md, maxTicks = 500000) {
